@@ -84,11 +84,11 @@ target_link_libraries(psgtest arq_pce)
 # The libretro core, with Arqulators' libretro pieces (core options) and RetroArch's archive reading for
 # games in a .zip or .7z (arqulators-archive)
 find_package(Threads REQUIRED)
-add_library(arq_pce_libretro SHARED libretro/libretro.c)
+add_library(arq_pce_libretro SHARED libretro/libretro.c libretro/discs.c)
 if(ANDROID)
 	set_target_properties(arq_pce_libretro PROPERTIES OUTPUT_NAME arq_pce_libretro_android)
 endif()
-target_link_libraries(arq_pce_libretro arq_pce arqulators-libretro arqulators-archive ZLIB::ZLIB m Threads::Threads)
+target_link_libraries(arq_pce_libretro arq_pce arqulators-libretro arqulators-disc arqulators-archive ZLIB::ZLIB m Threads::Threads)
 set_target_properties(arq_pce_libretro PROPERTIES PREFIX "")
 target_link_options(arq_pce_libretro PRIVATE -Wl,--version-script=${ARQULATORS_LINK_SCRIPT} -Wl,--no-undefined)
 
@@ -96,8 +96,8 @@ target_link_options(arq_pce_libretro PRIVATE -Wl,--version-script=${ARQULATORS_L
 option(ARQ_PCE_APP "Build arq_pce, the standalone SDL2 app" OFF)
 if(ARQ_PCE_APP)
 	arqulators_app(arq_pce-app DESCRIPTOR ${CMAKE_CURRENT_SOURCE_DIR}/app.cmake
-		SOURCES libretro/libretro.c app/hooks.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
-		LIBS arq_pce arqulators-libretro arqulators-archive Threads::Threads)
+		SOURCES libretro/libretro.c libretro/discs.c app/hooks.c arqulators/app/hooks/cdreader.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
+		LIBS arq_pce arqulators-libretro arqulators-disc arqulators-archive Threads::Threads)
 endif()
 
 # Drives the libretro core like a frontend and checks save states replay exactly

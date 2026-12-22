@@ -2,6 +2,7 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "libretro.h"
+#include "discs.h"
 #include "options.h"
 #include "pce.h"
 
@@ -14,7 +15,8 @@
 #include <string.h>
 #include <strings.h>
 
-// The libretro core: the PC Engine, the TurboGrafx-16 and the SuperGrafx, playing HuCards.
+// The libretro core: the PC Engine, the TurboGrafx-16 and the SuperGrafx, playing HuCards and
+// CD-ROM² discs.
 
 static retro_environment_t environ_cb;
 static retro_video_refresh_t video_cb;
@@ -25,9 +27,13 @@ static retro_input_state_t input_state_cb;
 static struct Pce pce;
 static bool loaded;
 
-#define EXTENSIONS "pce|sgx"
+#define CARD_EXTENSIONS "pce|sgx"
+#define EXTENSIONS CARD_EXTENSIONS "|" DISC_EXTENSIONS "|zip|7z"
 
 #define PCE_DEVICE_PAD6 RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1)
+
+#define VOLUMES { { "0", "0%" }, { "25", "25%" }, { "50", "50%" }, { "75", "75%" }, { "100", "100%" }, { "125", "125%" }, \
+	{ "150", "150%" }, { "200", "200%" }, { NULL, NULL } }
 
 // Keys and values match saved configurations; labels are what the menu shows. The sections and their
 // order are Arqulators' (docs/OPTIONS.md), the same in every arq emulator.
@@ -43,6 +49,11 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"American games run only on a TurboGrafx-16. Applies on Restart.",
 		NULL, "system", { { "auto", "Automatic" }, { "pcengine", "PC Engine" }, { "turbografx", "TurboGrafx-16" },
 		{ "supergrafx", "SuperGrafx" }, { NULL, NULL } }, "auto" },
+	{ "arq_pce_system_card", "System Card", NULL,
+		"The card that starts a disc, from the system folder. Automatic: the newest one there. A few discs need an "
+		"older one, and the Games Express discs need their own. Applies when a game next starts.",
+		NULL, "system", { { "auto", "Automatic" }, { "3", "3.0" }, { "3u", "3.0, American" }, { "2", "2.0" }, { "2u", "2.0, American" },
+		{ "1", "1.0" }, { "gexpress", "Games Express" }, { NULL, NULL } }, "auto" },
 	{ "arq_pce_crop", "Crop Borders", NULL,
 		"On: only the game's picture is shown. Off: everything a television could show, with the borders around "
 		"it.",
@@ -51,6 +62,10 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"HuC6280: the first consoles' chip, which can click as a sound's level changes. HuC6280A: the later "
 		"consoles', which doesn't.",
 		NULL, "audio", { { "huc6280", "HuC6280" }, { "huc6280a", "HuC6280A" }, { NULL, NULL } }, "huc6280" },
+	{ "arq_pce_cd_volume", "CD Volume", NULL, "How loud a disc's music is.",
+		NULL, "audio", VOLUMES, "100" },
+	{ "arq_pce_adpcm_volume", "ADPCM Volume", NULL, "How loud the CD-ROM unit's voices and samples are.",
+		NULL, "audio", VOLUMES, "100" },
 	{ "arq_pce_multitap", "Multitap", NULL,
 		"Joins up to five controllers. Automatic: plugged in when a second controller is. A few games for one "
 		"player don't work with it plugged in.",
@@ -58,6 +73,20 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_pce_mouse_speed", "Mouse Speed", NULL, "How far the pointer goes for each move of the mouse.",
 		NULL, "input", { { "50", "50%" }, { "75", "75%" }, { "100", "100%" }, { "150", "150%" }, { "200", "200%" },
 		{ NULL, NULL } }, "100" },
+	{ "arq_pce_cd_memory", "CD-ROM Memory", NULL,
+		"What a disc has beside the CD-ROM unit's own memory. Arcade Card: the most, and right for nearly every "
+		"disc. Super System Card: 192 KB. None: the first System Cards'. Applies when a game next starts.",
+		NULL, "media", { { "arcade", "Arcade Card" }, { "super", "Super System Card" }, { "plain", "None" }, { NULL, NULL } }, "arcade" },
+	{ "arq_pce_cd_speed", "Disc Speed", NULL,
+		"Fast: the drive finds and reads data four times as fast. Music keeps its speed. Scenes that follow the "
+		"disc can go out of step.",
+		NULL, "media", { { "normal", "Normal" }, { "fast", "Fast" }, { NULL, NULL } }, "normal" },
+	{ "arq_pce_archives", "Archives", NULL,
+		"How a disc in a .zip or .7z is read. In Place reads it from the archive as it is (a .7z, or a CHD "
+		"inside, goes to RAM). RAM refuses a disc it has no room for; Compressed RAM needs about a quarter "
+		"less. Applies when a game next starts.",
+		NULL, "media", { { "in_place", "In Place" }, { "ram", "RAM" }, { "ram_compressed", "Compressed RAM" }, { "storage", "Storage" },
+		{ NULL, NULL } }, "in_place" },
 	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
 };
 
@@ -66,6 +95,7 @@ static struct retro_core_option_v2_category categories[] = {
 	{ "video", "Video", "How the picture is shown." },
 	{ "audio", "Audio", "The sound." },
 	{ "input", "Input", "The controllers." },
+	{ "media", "Media and Saves", "The CD-ROM unit and its discs." },
 	{ NULL, NULL, NULL },
 };
 
@@ -88,6 +118,7 @@ void retro_set_environment(retro_environment_t cb) {
 		{ kinds, 4 }, { kinds, 4 }, { kinds, 4 }, { kinds, 4 }, { kinds, 4 }, { NULL, 0 },
 	};
 	cb(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void*) info);
+	discsEnvironment(cb);
 	optionsGive(cb, &options);
 }
 
@@ -126,8 +157,8 @@ void retro_get_system_info(struct retro_system_info* info) {
 	info->library_name = "arqPCE";
 	info->library_version = "0.1";
 	info->valid_extensions = EXTENSIONS;
-	info->need_fullpath = false;
-	info->block_extract = false;
+	info->need_fullpath = true;
+	info->block_extract = true;
 }
 
 static struct retro_game_geometry geometryNow(void) {
@@ -243,6 +274,13 @@ static void readOptions(void) {
 	pceSetCentredSound(&pce, optionIs(environ_cb, "arq_pce_sound_chip", "huc6280a"));
 	static const struct OptionChoice speeds[] = { { "50", 50 }, { "75", 75 }, { "100", 100 }, { "150", 150 }, { "200", 200 } };
 	mouseSpeed = optionChoice(environ_cb, "arq_pce_mouse_speed", speeds, sizeof speeds / sizeof *speeds, 100);
+	if (pce.cd) {
+		static const struct OptionChoice volumes[] = { { "0", 0 }, { "25", 25 }, { "50", 50 }, { "75", 75 }, { "100", 100 }, { "125", 125 },
+			{ "150", 150 }, { "200", 200 } };
+		pce.cd->musicVolume = optionChoice(environ_cb, "arq_pce_cd_volume", volumes, 8, 100);
+		pce.cd->voiceVolume = optionChoice(environ_cb, "arq_pce_adpcm_volume", volumes, 8, 100);
+		pce.cd->quick = optionIs(environ_cb, "arq_pce_cd_speed", "fast");
+	}
 	plugIn();
 }
 
@@ -319,6 +357,84 @@ static void say(const char* text) {
 	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
 }
 
+// Where achievements and cheat searches find each memory: at its address in the processor's 2 MiB
+static void describeMemory(void) {
+	static struct retro_memory_descriptor d[4];
+	unsigned n = 0;
+	d[n++] = (struct retro_memory_descriptor) { RETRO_MEMDESC_SYSTEM_RAM, pce.s.ram, 0, 0x1F0000, 0, 0,
+		pce.model == PCE_SUPERGRAFX ? PCE_RAM : 0x2000, NULL };
+	d[n++] = (struct retro_memory_descriptor) { RETRO_MEMDESC_SAVE_RAM, pce.s.backup, 0, 0x1EE000, 0, 0, PCE_BACKUP, NULL };
+	if (pce.cd) {
+		d[n++] = (struct retro_memory_descriptor) { RETRO_MEMDESC_SYSTEM_RAM, pce.cd->s.ram, 0, 0x100000, 0, 0, CD_RAM, NULL };
+		if (pce.cd->memory != PCE_CD_PLAIN) {
+			d[n++] = (struct retro_memory_descriptor) { RETRO_MEMDESC_SYSTEM_RAM, pce.cd->s.superRam, 0, 0xD0000, 0, 0, CD_SUPER_RAM, NULL };
+		}
+	}
+	struct retro_memory_map map = { d, n };
+	environ_cb(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &map);
+}
+
+// Whether what's loaded is a disc, for the app's achievements
+bool arqPceDisc(void);
+bool arqPceDisc(void) {
+	return loaded && pce.cd;
+}
+
+static enum PceModel modelFor(enum PceModel automatic) {
+	return optionIs(environ_cb, "arq_pce_model", "pcengine") ? PCE_PC_ENGINE
+		: optionIs(environ_cb, "arq_pce_model", "turbografx") ? PCE_TURBOGRAFX
+		: optionIs(environ_cb, "arq_pce_model", "supergrafx") ? PCE_SUPERGRAFX : automatic;
+}
+
+static bool loadDisc(const char* path) {
+	if (!discsOpen(path)) {
+		return false;
+	}
+	size_t size = 0;
+	bool american = false;
+	uint8_t* const card = discsCard(&size, &american);
+	bool const ok = card && pceLoad(&pce, card, size, modelFor(american ? PCE_TURBOGRAFX : PCE_PC_ENGINE)) && discsInsert(&pce);
+	free(card);
+	if (!ok) {
+		pceUnload(&pce);
+		discsClose();
+	}
+	return ok;
+}
+
+static bool loadCard(const struct retro_game_info* game) {
+	// A frontend may hand over a whole .zip or .7z: then it's the first game in it
+	const uint8_t* data = game->data;
+	size_t size = game->size;
+	uint8_t* own = NULL;
+	bool super = named(game->path, "sgx");
+	if (game->path && path_is_compressed_file(game->path)) {
+		struct string_list* const games = file_archive_get_file_list(game->path, CARD_EXTENSIONS);
+		if (games && games->size) {
+			super = named(games->elems[0].data, "sgx");
+			own = archiveRead(game->path, games->elems[0].data, &size);
+		}
+		string_list_free(games);
+		data = own;
+	} else if (!data) {
+		// A game picked inside an archive is "archive#game"
+		const char* const inside = game->path ? strrchr(game->path, '#') : NULL;
+		own = readFile(game->path, &size);
+		if (!own && inside) {
+			char archive[4096];
+			snprintf(archive, sizeof archive, "%.*s", (int) (inside - game->path), game->path);
+			own = archiveRead(archive, inside + 1, &size);
+		}
+		data = own;
+	}
+	bool const ok = data && pceLoad(&pce, data, size, modelFor(super ? PCE_SUPERGRAFX : PCE_PC_ENGINE));
+	free(own);
+	if (!ok) {
+		say("arqPCE: this game couldn't be read");
+	}
+	return ok;
+}
+
 bool retro_load_game(const struct retro_game_info* game) {
 	loaded = false;
 	if (!game || (!game->data && !game->path)) {
@@ -328,36 +444,14 @@ bool retro_load_game(const struct retro_game_info* game) {
 	if (!environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
 		return false;
 	}
-	// A frontend may hand over a whole .zip or .7z: then it's the first game in it
-	const uint8_t* data = game->data;
-	size_t size = game->size;
-	uint8_t* own = NULL;
-	bool super = named(game->path, "sgx");
-	if (game->path && path_is_compressed_file(game->path)) {
-		struct string_list* const games = file_archive_get_file_list(game->path, EXTENSIONS);
-		if (games && games->size) {
-			super = named(games->elems[0].data, "sgx");
-			own = archiveRead(game->path, games->elems[0].data, &size);
-		}
-		string_list_free(games);
-		data = own;
-	} else if (!data) {
-		data = own = readFile(game->path, &size);
-	}
-	enum PceModel model = super ? PCE_SUPERGRAFX : PCE_PC_ENGINE;
-	model = optionIs(environ_cb, "arq_pce_model", "pcengine") ? PCE_PC_ENGINE
-		: optionIs(environ_cb, "arq_pce_model", "turbografx") ? PCE_TURBOGRAFX
-		: optionIs(environ_cb, "arq_pce_model", "supergrafx") ? PCE_SUPERGRAFX : model;
-	bool const ok = data && pceLoad(&pce, data, size, model);
-	free(own);
-	if (!ok) {
-		say("arqPCE: this game couldn't be read");
+	if (!(game->path && discsIs(game->path) ? loadDisc(game->path) : loadCard(game))) {
 		return false;
 	}
 	loaded = true;
 	secondHeld = false;
 	readOptions();
 	describeButtons();
+	describeMemory();
 	return true;
 }
 
@@ -371,6 +465,7 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info* info, 
 void retro_unload_game(void) {
 	if (loaded) {
 		pceUnload(&pce);
+		discsClose();
 		loaded = false;
 	}
 }
@@ -387,7 +482,9 @@ bool retro_serialize(void* data, size_t size) {
 	if (!loaded || size < pceStateSize(&pce)) {
 		return false;
 	}
-	pceSave(&pce, data);
+	// The frontend compares and keeps all of it, whatever this one needs
+	size_t const took = pceSave(&pce, data);
+	memset((uint8_t*) data + took, 0, size - took);
 	return true;
 }
 

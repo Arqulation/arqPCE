@@ -6,12 +6,16 @@
 #include "app-hooks.h"
 #include "rc_consoles.h"
 
+// libretro.c's: whether a disc is loaded
+bool arqPceDisc(void);
+
 static uint32_t cheevosConsole(const uint8_t* data, size_t size) {
 	(void) data;
 	(void) size;
-	return RC_CONSOLE_PC_ENGINE;
+	return arqPceDisc() ? RC_CONSOLE_PC_ENGINE_CD : RC_CONSOLE_PC_ENGINE;
 }
 
 const struct AppHooks appHooks = {
 	.cheevosConsole = cheevosConsole,
+	.cheevosCdreader = &appDiscReader,
 };

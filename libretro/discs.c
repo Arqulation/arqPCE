@@ -1,0 +1,234 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+#include "discs.h"
+
+#include "archive.h"
+#include "image.h"
+#include "options.h"
+
+#include <file/archive_file.h>
+#include <file/file_path.h>
+#include <lists/string_list.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+static retro_environment_t environ_cb;
+static struct Pce* pce;       // while it has the unit
+static struct Disc* disc;
+static struct Archive* archive;
+static char imagePath[4096];  // what discOpenIndex opens
+static int listed;            // discs that one names
+static char added[16][4096];  // and those the frontend adds
+static int discs, discIndex;
+static bool trayOpen;
+
+static void say(const char* text) {
+	struct retro_message message = { text, 480 };
+	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
+}
+
+// --- Swapping them ---
+
+static bool setEject(bool eject) {
+	trayOpen = eject;
+	if (!pce || !pce->cd) {
+		return true;
+	}
+	if (eject) {
+		cdChangeDisc(pce, NULL);
+		return true;
+	}
+	if (disc) {
+		discClose(disc);
+	}
+	disc = discIndex < listed ? discOpenIndex(imagePath, discIndex)
+		: discIndex < discs && added[discIndex - listed][0] ? discOpen(added[discIndex - listed]) : NULL;
+	if (disc) {
+		struct PceDisc const d = imageDisc(disc);
+		cdChangeDisc(pce, &d);
+	} else {
+		cdChangeDisc(pce, NULL);
+	}
+	return true;
+}
+
+static bool getEject(void) {
+	return trayOpen;
+}
+
+static unsigned getImageIndex(void) {
+	return (unsigned) discIndex;
+}
+
+static bool setImageIndex(unsigned index) {
+	// One past the last is none
+	if (!trayOpen || index > (unsigned) discs) {
+		return false;
+	}
+	discIndex = (int) index;
+	return true;
+}
+
+static unsigned getNumImages(void) {
+	return (unsigned) discs;
+}
+
+static bool replaceImage(unsigned index, const struct retro_game_info* info) {
+	if (index < (unsigned) listed || index >= (unsigned) discs) {
+		return false;
+	}
+	snprintf(added[index - (unsigned) listed], sizeof *added, "%s", info && info->path ? info->path : "");
+	return true;
+}
+
+static bool addImage(void) {
+	if (discs - listed >= (int) (sizeof added / sizeof *added)) {
+		return false;
+	}
+	added[discs++ - listed][0] = 0;
+	return true;
+}
+
+void discsEnvironment(retro_environment_t cb) {
+	environ_cb = cb;
+	static struct retro_disk_control_callback control = {
+		setEject, getEject, getImageIndex, setImageIndex, getNumImages, replaceImage, addImage,
+	};
+	cb(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE, &control);
+}
+
+// --- Opening one ---
+
+static bool among(const char* path, const char* extensions) {
+	const char* const dot = path ? strrchr(path, '.') : NULL;
+	size_t const n = dot ? strlen(dot + 1) : 0;
+	for (const char* e = extensions; n && *e; e += strcspn(e, "|"), e += *e == '|') {
+		if (strcspn(e, "|") == n && !strncasecmp(e, dot + 1, n)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool discsIs(const char* path) {
+	if (!path || !archiveIs(path)) {
+		return among(path, DISC_EXTENSIONS);
+	}
+	struct string_list* const files = file_archive_get_file_list(path, DISC_EXTENSIONS);
+	bool const any = files && files->size;
+	string_list_free(files);
+	return any;
+}
+
+bool discsOpen(const char* path) {
+	discsClose();
+	snprintf(imagePath, sizeof imagePath, "%s", path);
+	if (archiveIs(path)) {
+		static const struct OptionChoice modes[] = {
+			{ "in_place", ARCHIVE_IN_PLACE }, { "ram", ARCHIVE_RAM }, { "ram_compressed", ARCHIVE_RAM_COMPRESSED },
+			{ "storage", ARCHIVE_STORAGE },
+		};
+		enum ArchiveMode const mode = (enum ArchiveMode) optionChoice(environ_cb, "arq_pce_archives", modes, 4, ARCHIVE_IN_PLACE);
+		const char* folder = NULL;
+		if (mode == ARCHIVE_STORAGE && !environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &folder)) {
+			folder = NULL;
+		}
+		char text[512];
+		archive = archiveOpen(path, mode, folder, text, sizeof text);
+		if (!archive) {
+			say(text);
+			return false;
+		}
+		if (mode != ARCHIVE_IN_PLACE || archiveMode(archive) != mode) {
+			archiveDescribe(archive, text, sizeof text);
+			say(text);
+		}
+		snprintf(imagePath, sizeof imagePath, "%s", archiveImage(archive));
+	}
+	discs = listed = among(imagePath, "m3u") ? discCount(imagePath) : 1;
+	discIndex = 0;
+	trayOpen = false;
+	disc = discOpenIndex(imagePath, 0);
+	if (!disc) {
+		say("arqPCE: this disc couldn't be read");
+		discsClose();
+		return false;
+	}
+	return true;
+}
+
+void discsClose(void) {
+	pce = NULL;
+	if (disc) {
+		discClose(disc);
+		disc = NULL;
+	}
+	if (archive) {
+		archiveClose(archive);
+		archive = NULL;
+	}
+	discs = listed = discIndex = 0;
+}
+
+bool discsInsert(struct Pce* p) {
+	static const struct OptionChoice cards[] = { { "plain", PCE_CD_PLAIN }, { "super", PCE_CD_SUPER }, { "arcade", PCE_CD_ARCADE } };
+	struct PceDisc const d = imageDisc(disc);
+	if (!pceAddCd(p, &d, (enum PceCdMemory) optionChoice(environ_cb, "arq_pce_cd_memory", cards, 3, PCE_CD_ARCADE))) {
+		return false;
+	}
+	pce = p;
+	return true;
+}
+
+// --- The System Card ---
+
+static const struct Card {
+	const char* choice;
+	bool american;
+	const char* names[3];
+} cards[] = {
+	{ "3", false, { "syscard3.pce" } },
+	{ "3u", true, { "syscard3u.pce" } },
+	{ "2", false, { "syscard2.pce" } },
+	{ "2u", true, { "syscard2u.pce" } },
+	{ "1", false, { "syscard1.pce" } },
+	{ "gexpress", false, { "gexpress.pce", "gecard.pce" } },
+};
+#define CARDS (sizeof cards / sizeof *cards)
+
+uint8_t* discsCard(size_t* size, bool* american) {
+	const char* dir = NULL;
+	if (!environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &dir) || !dir) {
+		dir = ".";
+	}
+	const char* const wanted = optionValue(environ_cb, "arq_pce_system_card");
+	bool const any = !wanted || !strcmp(wanted, "auto");
+	for (unsigned i = 0; i < CARDS; i++) {
+		if (!any && strcmp(wanted, cards[i].choice)) {
+			continue;
+		}
+		for (unsigned n = 0; n < 3 && cards[i].names[n]; n++) {
+			char path[4096];
+			snprintf(path, sizeof path, "%s/%s", dir, cards[i].names[n]);
+			FILE* const f = fopen(path, "rb");
+			if (!f) {
+				continue;
+			}
+			uint8_t* const data = malloc(0x100001);
+			*size = data ? fread(data, 1, 0x100001, f) : 0;
+			fclose(f);
+			if (*size >= 0x2000 && *size <= 0x100000) {
+				*american = cards[i].american;
+				return data;
+			}
+			free(data);
+		}
+	}
+	say(any ? "arqPCE: discs need a System Card in the system folder: syscard3.pce"
+		: "arqPCE: the System Card picked in the options isn't in the system folder");
+	return NULL;
+}

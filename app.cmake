@@ -12,16 +12,17 @@ set(APP_BUILD_OPTION ARQ_PCE_APP)
 set(APP_BUILD_TARGET arq_pce-app)
 # For the desktop: what it is, and the files it opens.
 set(APP_COMMENT "PC Engine, TurboGrafx-16 and SuperGrafx emulator")
-set(APP_MIME application/zip)
+set(APP_MIME application/x-cue application/x-chd application/zip)
 # The console's screen: the window is a multiple of it before a game says its own.
 set(APP_WINDOW 292 224)
 # The game list's files (archives too), and what's looked for inside an archive.
-set(APP_EXTENSIONS pce sgx zip 7z)
-set(APP_ARCHIVED pce sgx)
+set(APP_EXTENSIONS pce sgx cue chd ccd iso m3u zip 7z)
+set(APP_ARCHIVED pce sgx cue ccd iso)
 # The systems: each one's key (its folder setting is <key>_folder), name, and the folder names it's
 # found by in the Games folder (its key and these, any case).
-set(APP_SYSTEMS pcengine supergrafx)
+set(APP_SYSTEMS pcengine pcenginecd supergrafx)
 set(APP_SYSTEM_pcengine "PC Engine" pce tg16 turbografx "nec pc engine" "turbografx-16")
+set(APP_SYSTEM_pcenginecd "PC Engine CD" pcecd tg16cd tgcd turbografxcd "nec pc engine cd" "turbografx-cd")
 set(APP_SYSTEM_supergrafx "SuperGrafx" sgx "nec supergrafx")
 # The keyboard's default keys, as SDL names them (NONE for none), in libretro's order: B, Y, Select,
 # Start, Up, Down, Left, Right, A, X, L, R, L2, R2, L3, R3. APP_BUTTON_NAMES names them in the menus,
