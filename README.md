@@ -8,7 +8,8 @@ emulator's code.
 
 ## Status
 
-Early: version 0.1. CD-ROM² is new, and hasn't been run with a real System Card yet.
+Early: version 0.1. CD-ROM² is new. With a real System Card 3.0, about 25 of 101 game discs ran before the card's
+mark was put right (docs/OPEN.md), and they haven't been run again since.
 
 | Part | State | Checked | Not checked |
 | --- | --- | --- | --- |
@@ -104,6 +105,7 @@ That makes `arq_pce_libretro.so`. Add `-DARQ_PCE_APP=ON` for the app, `arq_pce`,
 - Charles MacDonald, whose notes on the TurboGrafx-16 and the SuperGrafx fill in what the manuals leave out.
 - srg320, whose logic analyser captures show when the chips do what.
 - John Brandwood, whose test programs and measurements set the timing of a line and of the CD-ROM²'s bus.
+- alewman, whose records of a System Card starting settled its mark.
 - dshadoff, for readings of the display and the CD-ROM²'s bus on real consoles.
 - Ki and the Mednafen team, for their notes on the ADPCM hardware, and Tomaitheous, for notes on the Arcade Card.
 - Paul Clifford and Emanuel Schleussinger, for their notes on the sound and the display.

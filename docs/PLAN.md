@@ -32,6 +32,7 @@ Tests, run from outside this repository and never committed to it:
 | regis galland's PCEngine_TestRoms | None stated | Scroll latches, map sizes, sprites |
 | Peter Lemon's PCE programs | None stated | A first picture, a first sample |
 | John Brandwood's `scsitest`, `okitest` and `fastcd`, in pce-devel/huc | Boost 1.0 | The CD-ROM²'s bus, the voice chip's flags, and fast loading. Each is a HuCard and a disc, so no System Card is needed. |
+| alewman's `pcenginecd-python`, its records of what it ran | MIT | What a System Card 3.0 reads at $18C5 to $18C7. Only the records were read, not the program. |
 | HuC's and HuCC's example programs, and small tests by other authors | Theirs; none is kept here | Homebrew that uses most of the machine |
 | Beetle PCE and Beetle SuperGrafx (Mednafen, GPL-2.0) | GPL-2.0 | Run beside arqPCE to compare pictures |
 

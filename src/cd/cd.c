@@ -416,9 +416,9 @@ uint8_t cdRead(struct Pce* p, int32_t now, unsigned address) {
 	struct Cd* const c = p->cd;
 	struct CdState* const s = &c->s;
 	if ((address & 0xF0) == 0xC0) {
-		// The Super System Card's mark (a Duo's own memory has another, at $18C1)
-		static const uint8_t mark[16] = { [0x5] = 0x55, [0x6] = 0xAA, [0x7] = 0x03 };
-		return c->memory >= PCE_CD_SUPER && mark[address & 15] ? mark[address & 15] : 0xFF;
+		// The Super System Card's mark. A Duo's own memory has one like it at $18C1, once a program opens it.
+		static const uint8_t mark[4] = { 0xFF, 0xAA, 0x55, 0x03 };
+		return c->memory >= PCE_CD_SUPER && (address & 12) == 4 ? mark[address & 3] : 0xFF;
 	}
 	cdRun(p, now);
 	uint8_t v = 0;
@@ -430,8 +430,9 @@ uint8_t cdRead(struct Pce* p, int32_t now, unsigned address) {
 	case 0x2:
 		return s->mask | (s->acknowledge ? ACKNOWLEDGE : 0);
 	case 0x3:
-		// Bit 1: whose sample the disc's converter is being sent now
-		return flags(s) | ((int64_t) now * 88200 / (int32_t) PCE_CLOCK & 1 ? 2 : 0);
+		// Bit 1: whose sample the disc's converter is being sent now. Bit 4 stays up while music is paused or
+		// being found.
+		return flags(s) | (s->audio == CD_PAUSED || s->audio == CD_SEEKING ? SUBCODE : 0) | ((int64_t) now * 88200 / (int32_t) PCE_CLOCK & 1 ? 2 : 0);
 	case 0x4:
 		return s->resetPort;
 	case 0x5:

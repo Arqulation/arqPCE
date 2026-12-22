@@ -43,6 +43,9 @@ of trust is the maker's manual, then a measurement on a console. What another em
 | **The voice chip's clock.** The notes disagree: 32 kHz, or about 0.3% more. | 32 kHz divided by 1 to 16. | A recording of a long sample |
 | **How loud the disc and the voices are beside the sound generator.** The circuit gives the mix, not each chip's level. | The disc at most 0.76 of the six channels together, a voice 0.63, with an option for each. | Recordings of a console |
 | **The fader's curve.** | A straight line over 6 or 2.5 seconds. | A recording |
+| **The Super System Card's mark at $18C5.** MacDonald's notes have $55 then $AA there, and the other way round for a Duo's own memory at $18C1. A record of System Card 3.0 starting (alewman/pcenginecd-python) reads $AA, $55 and $03. | $AA, $55, $03. With the notes' order, 34 of 101 discs said they needed another card. | `scsitest` on a console: it shows both |
+| **Older discs that stop at once.** About nine that need no extra memory read their first one or two sectors with a real System Card 3.0 and nothing more. | Not found yet. | `pcetrace --trace` on one of them |
+| **$1803's bit 4.** MacDonald: up from the start of play until the motor stops, a pause and a search included. The interrupt it asks for comes with each subchannel byte. | Both: it reads as up during a pause or a search, and asks for an interrupt only for a byte. | A test on a console |
 | **$1803's bit 1.** Said to be which side's sample $1805 and $1806 hold. | It follows the disc's 44.1 kHz left and right clock. | A test on a console |
 | **Pausing or playing on when nothing plays.** | An error (2C). | A test on a console |
 | **The first bytes of where the music is (DD).** The BIOS manual gives the fields, not every value of the first. | 0 playing, 2 paused, 3 stopped. | A test on a console |

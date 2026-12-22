@@ -397,6 +397,8 @@ static void music(void) {
 	frame();
 	frame();
 	check("silent then", level(0) < 40, 1);
+	get(7);
+	check("$1803's bit 4 stays up", get(3) & 0x10, 0x10);
 	command((uint8_t[10]) { 0xD9, 2, 0x00, 0x05, 0x00, 0, 0, 0, 0, 0x40 }, 10);
 	check("played on to its end: status when it's there", status(), 0);
 	command((uint8_t[10]) { 0xDD }, 10);
@@ -443,7 +445,8 @@ static void music(void) {
 
 static void memory(void) {
 	start(&disc, PCE_CD_ARCADE);
-	check("the card's mark, $18C5 to $18C7", get(0xC5) << 16 | get(0xC6) << 8 | get(0xC7), 0x55AA03);
+	check("the card's mark, $18C5 to $18C7", get(0xC5) << 16 | get(0xC6) << 8 | get(0xC7), 0xAA5503);
+	check("nothing where a Duo's is, $18C1 to $18C3", get(0xC1) << 16 | get(0xC2) << 8 | get(0xC3), 0xFFFFFF);
 	unsigned there = 0;
 	for (unsigned bank = 0; bank < 256; bank++) {
 		there += p->write[bank] != NULL;
