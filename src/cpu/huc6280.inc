@@ -96,7 +96,7 @@ static inline uint8_t HUC6280_NAME(Count)(const struct HuC6280* c) {
 }
 
 // Physical addresses 1FE800 to 1FF7FF
-static uint8_t HUC6280_NAME(HardwareRead)(HUC6280_BUS* m, struct HuC6280* c, uint32_t a) {
+static __attribute__((unused)) uint8_t HUC6280_NAME(HardwareRead)(HUC6280_BUS* m, struct HuC6280* c, uint32_t a) {
 	(void) m;
 	if (c->clock >= c->timerAt) {
 		HUC6280_NAME(Timer)(c);
@@ -125,7 +125,7 @@ static uint8_t HUC6280_NAME(HardwareRead)(HUC6280_BUS* m, struct HuC6280* c, uin
 	return c->ioBuffer;
 }
 
-static void HUC6280_NAME(HardwareWrite)(HUC6280_BUS* m, struct HuC6280* c, uint32_t a, uint8_t v) {
+static __attribute__((unused)) void HUC6280_NAME(HardwareWrite)(HUC6280_BUS* m, struct HuC6280* c, uint32_t a, uint8_t v) {
 	(void) m;
 	if (c->clock >= c->timerAt) {
 		HUC6280_NAME(Timer)(c);
@@ -207,7 +207,7 @@ static __attribute__((cold, unused)) void HUC6280_NAME(Loaded)(struct HuC6280* c
 }
 
 // The reset line: what the manual lists. A, X, Y, S and the other mapping registers keep what they had.
-static void HUC6280_NAME(Reset)(HUC6280_BUS* m, struct HuC6280* c) {
+static __attribute__((unused)) void HUC6280_NAME(Reset)(HUC6280_BUS* m, struct HuC6280* c) {
 	c->cycle = 12;
 	c->mpr[7] = 0;
 	c->p = (c->p & ~(HUC6280_D | HUC6280_T)) | HUC6280_I | HUC6280_B;

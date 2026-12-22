@@ -1,0 +1,415 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+#include "libretro.h"
+#include "options.h"
+#include "pce.h"
+
+#include <file/archive_file.h>
+#include <file/file_path.h>
+#include <lists/string_list.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+// The libretro core: the PC Engine, the TurboGrafx-16 and the SuperGrafx, playing HuCards.
+
+static retro_environment_t environ_cb;
+static retro_video_refresh_t video_cb;
+static retro_audio_sample_batch_t audio_batch_cb;
+static retro_input_poll_t input_poll_cb;
+static retro_input_state_t input_state_cb;
+
+static struct Pce pce;
+static bool loaded;
+
+#define EXTENSIONS "pce|sgx"
+
+#define PCE_DEVICE_PAD6 RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1)
+
+// Keys and values match saved configurations; labels are what the menu shows. The sections and their
+// order are Arqulators' (docs/OPTIONS.md), the same in every arq emulator.
+static struct retro_core_option_v2_definition optionDefinitions[] = {
+	{ "arq_pce_mode", "Mode", NULL,
+		"Exact: everything happens at the moment it does on the console. Balanced: the picture is made a line at "
+		"a time, which looks the same in nearly every game and is faster. Fast: also leaves out the time the "
+		"picture takes from the processor, for slow devices. Save states work across all three.",
+		NULL, "system", { { "exact", "Exact" }, { "balanced", "Balanced" }, { "fast", "Fast" }, { NULL, NULL } },
+		"exact" },
+	{ "arq_pce_model", "Console", NULL,
+		"Which console plays the game. Automatic: a SuperGrafx for .sgx files, and otherwise a PC Engine. Some "
+		"American games run only on a TurboGrafx-16. Applies on Restart.",
+		NULL, "system", { { "auto", "Automatic" }, { "pcengine", "PC Engine" }, { "turbografx", "TurboGrafx-16" },
+		{ "supergrafx", "SuperGrafx" }, { NULL, NULL } }, "auto" },
+	{ "arq_pce_crop", "Crop Borders", NULL,
+		"On: only the game's picture is shown. Off: everything a television could show, with the borders around "
+		"it.",
+		NULL, "video", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
+	{ "arq_pce_sound_chip", "Sound Chip", NULL,
+		"HuC6280: the first consoles' chip, which can click as a sound's level changes. HuC6280A: the later "
+		"consoles', which doesn't.",
+		NULL, "audio", { { "huc6280", "HuC6280" }, { "huc6280a", "HuC6280A" }, { NULL, NULL } }, "huc6280" },
+	{ "arq_pce_multitap", "Multitap", NULL,
+		"Joins up to five controllers. Automatic: plugged in when a second controller is. A few games for one "
+		"player don't work with it plugged in.",
+		NULL, "input", { { "auto", "Automatic" }, { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "auto" },
+	{ "arq_pce_mouse_speed", "Mouse Speed", NULL, "How far the pointer goes for each move of the mouse.",
+		NULL, "input", { { "50", "50%" }, { "75", "75%" }, { "100", "100%" }, { "150", "150%" }, { "200", "200%" },
+		{ NULL, NULL } }, "100" },
+	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
+};
+
+static struct retro_core_option_v2_category categories[] = {
+	{ "system", "System", "The console, and how closely it is followed." },
+	{ "video", "Video", "How the picture is shown." },
+	{ "audio", "Audio", "The sound." },
+	{ "input", "Input", "The controllers." },
+	{ NULL, NULL, NULL },
+};
+
+static struct retro_core_options_v2 options = { categories, optionDefinitions };
+
+static unsigned devices[PCE_PLAYERS] = { RETRO_DEVICE_JOYPAD, RETRO_DEVICE_JOYPAD, RETRO_DEVICE_JOYPAD, RETRO_DEVICE_JOYPAD,
+	RETRO_DEVICE_JOYPAD };
+
+void retro_set_environment(retro_environment_t cb) {
+	environ_cb = cb;
+	bool noGame = false;
+	cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &noGame);
+	static const struct retro_controller_description kinds[] = {
+		{ "2-Button Pad", RETRO_DEVICE_JOYPAD },
+		{ "6-Button Pad", PCE_DEVICE_PAD6 },
+		{ "Mouse", RETRO_DEVICE_MOUSE },
+		{ "None", RETRO_DEVICE_NONE },
+	};
+	static const struct retro_controller_info info[] = {
+		{ kinds, 4 }, { kinds, 4 }, { kinds, 4 }, { kinds, 4 }, { kinds, 4 }, { NULL, 0 },
+	};
+	cb(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void*) info);
+	optionsGive(cb, &options);
+}
+
+void retro_set_video_refresh(retro_video_refresh_t cb) {
+	video_cb = cb;
+}
+
+void retro_set_audio_sample(retro_audio_sample_t cb) {
+	(void) cb;
+}
+
+void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) {
+	audio_batch_cb = cb;
+}
+
+void retro_set_input_poll(retro_input_poll_t cb) {
+	input_poll_cb = cb;
+}
+
+void retro_set_input_state(retro_input_state_t cb) {
+	input_state_cb = cb;
+}
+
+void retro_init(void) {
+}
+
+void retro_deinit(void) {
+}
+
+unsigned retro_api_version(void) {
+	return RETRO_API_VERSION;
+}
+
+void retro_get_system_info(struct retro_system_info* info) {
+	memset(info, 0, sizeof(*info));
+	info->library_name = "arqPCE";
+	info->library_version = "0.1";
+	info->valid_extensions = EXTENSIONS;
+	info->need_fullpath = false;
+	info->block_extract = false;
+}
+
+static struct retro_game_geometry geometryNow(void) {
+	return (struct retro_game_geometry) { pce.width ? pce.width : 256, pce.height ? pce.height : 224, PCE_MAX_WIDTH, PCE_MAX_HEIGHT,
+		(float) (pce.width ? pce.aspect : 1024 * (2.0 / 7) / 224) };
+}
+
+void retro_get_system_av_info(struct retro_system_av_info* info) {
+	memset(info, 0, sizeof(*info));
+	info->geometry = geometryNow();
+	info->timing.fps = PCE_CLOCK / (PCE_LINE * 263.0);
+	info->timing.sample_rate = PCE_SOUND_RATE;
+}
+
+// --- Controllers ---
+
+static const struct Button {
+	unsigned id;
+	uint16_t bit;
+	const char* name;
+} buttons[] = {
+	{ RETRO_DEVICE_ID_JOYPAD_UP, PCE_UP, "Up" },
+	{ RETRO_DEVICE_ID_JOYPAD_DOWN, PCE_DOWN, "Down" },
+	{ RETRO_DEVICE_ID_JOYPAD_LEFT, PCE_LEFT, "Left" },
+	{ RETRO_DEVICE_ID_JOYPAD_RIGHT, PCE_RIGHT, "Right" },
+	{ RETRO_DEVICE_ID_JOYPAD_A, PCE_I, "I" },
+	{ RETRO_DEVICE_ID_JOYPAD_B, PCE_II, "II" },
+	{ RETRO_DEVICE_ID_JOYPAD_SELECT, PCE_SELECT, "Select" },
+	{ RETRO_DEVICE_ID_JOYPAD_START, PCE_RUN, "Run" },
+	{ RETRO_DEVICE_ID_JOYPAD_Y, PCE_III, "III" },
+	{ RETRO_DEVICE_ID_JOYPAD_X, PCE_IV, "IV" },
+	{ RETRO_DEVICE_ID_JOYPAD_L, PCE_V, "V" },
+	{ RETRO_DEVICE_ID_JOYPAD_R, PCE_VI, "VI" },
+};
+#define BUTTONS (sizeof buttons / sizeof *buttons)
+#define BUTTONS_OF_TWO 8 // how many of them a two-button pad has
+
+static int mouseSpeed = 100;
+static int mouseRestX[PCE_PLAYERS], mouseRestY[PCE_PLAYERS]; // hundredths of a step, kept for the next frame
+static bool secondHeld; // another player than the first has pressed something
+
+static void describeButtons(void) {
+	struct retro_input_descriptor descriptors[PCE_PLAYERS * BUTTONS + 1];
+	size_t n = 0;
+	for (unsigned port = 0; port < PCE_PLAYERS; port++) {
+		size_t const count = devices[port] == RETRO_DEVICE_JOYPAD ? BUTTONS_OF_TWO : devices[port] == PCE_DEVICE_PAD6 ? BUTTONS : 0;
+		for (size_t i = 0; i < count; i++) {
+			descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_JOYPAD, 0, buttons[i].id, buttons[i].name };
+		}
+	}
+	descriptors[n] = (struct retro_input_descriptor) { 0, 0, 0, 0, NULL };
+	environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, descriptors);
+}
+
+static void plugIn(void) {
+	for (unsigned n = 0; n < PCE_PLAYERS; n++) {
+		pce.port[n] = devices[n] == RETRO_DEVICE_JOYPAD ? PCE_PAD : devices[n] == PCE_DEVICE_PAD6 ? PCE_PAD6
+			: devices[n] == RETRO_DEVICE_MOUSE ? PCE_MOUSE : PCE_NOTHING;
+	}
+	bool const automatic = !optionIs(environ_cb, "arq_pce_multitap", "enabled") && !optionIs(environ_cb, "arq_pce_multitap", "disabled");
+	pce.tap = automatic ? secondHeld : optionIs(environ_cb, "arq_pce_multitap", "enabled");
+}
+
+void retro_set_controller_port_device(unsigned port, unsigned device) {
+	if (port >= PCE_PLAYERS) {
+		return;
+	}
+	devices[port] = device == PCE_DEVICE_PAD6 || device == RETRO_DEVICE_MOUSE || device == RETRO_DEVICE_NONE ? device
+		: RETRO_DEVICE_JOYPAD;
+	if (loaded) {
+		plugIn();
+		describeButtons();
+	}
+}
+
+static void readControllers(void) {
+	for (unsigned port = 0; port < PCE_PLAYERS; port++) {
+		uint16_t held = 0;
+		if (devices[port] == RETRO_DEVICE_MOUSE) {
+			mouseRestX[port] += input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) * mouseSpeed;
+			mouseRestY[port] += input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y) * mouseSpeed;
+			pce.motionX[port] = (int16_t) (mouseRestX[port] / 100);
+			pce.motionY[port] = (int16_t) (mouseRestY[port] / 100);
+			mouseRestX[port] %= 100;
+			mouseRestY[port] %= 100;
+			held |= input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) ? PCE_I : 0;
+			held |= input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) ? PCE_II : 0;
+			held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START) ? PCE_RUN : 0;
+			held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT) ? PCE_SELECT : 0;
+		} else if (devices[port] != RETRO_DEVICE_NONE) {
+			size_t const count = devices[port] == PCE_DEVICE_PAD6 ? BUTTONS : BUTTONS_OF_TWO;
+			for (size_t i = 0; i < count; i++) {
+				held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, buttons[i].id) ? buttons[i].bit : 0;
+			}
+			// A cross can't be held both ways at once, and some games go wrong if it seems to be
+			held &= (uint16_t) ~((held & (PCE_UP | PCE_DOWN)) == (PCE_UP | PCE_DOWN) ? PCE_UP | PCE_DOWN : 0);
+			held &= (uint16_t) ~((held & (PCE_LEFT | PCE_RIGHT)) == (PCE_LEFT | PCE_RIGHT) ? PCE_LEFT | PCE_RIGHT : 0);
+		}
+		pce.buttons[port] = held;
+		if (port && held && !secondHeld) {
+			secondHeld = true;
+			plugIn();
+		}
+	}
+}
+
+// --- Running ---
+
+static void readOptions(void) {
+	pce.mode = optionIs(environ_cb, "arq_pce_mode", "fast") ? PCE_FAST
+		: optionIs(environ_cb, "arq_pce_mode", "balanced") ? PCE_BALANCED : PCE_EXACT;
+	pce.overscan = optionIs(environ_cb, "arq_pce_crop", "disabled");
+	pceSetCentredSound(&pce, optionIs(environ_cb, "arq_pce_sound_chip", "huc6280a"));
+	static const struct OptionChoice speeds[] = { { "50", 50 }, { "75", 75 }, { "100", 100 }, { "150", 150 }, { "200", 200 } };
+	mouseSpeed = optionChoice(environ_cb, "arq_pce_mouse_speed", speeds, sizeof speeds / sizeof *speeds, 100);
+	plugIn();
+}
+
+void retro_reset(void) {
+	if (loaded) {
+		pceReset(&pce);
+	}
+}
+
+void retro_run(void) {
+	bool updated = false;
+	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated) {
+		readOptions();
+	}
+	input_poll_cb();
+	readControllers();
+	unsigned const width = pce.width, height = pce.height;
+	double const aspect = pce.aspect;
+	pceRunFrame(&pce);
+	if (pce.width != width || pce.height != height || pce.aspect != aspect) {
+		struct retro_game_geometry g = geometryNow();
+		environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &g);
+	}
+	if (pce.soundFrames) {
+		audio_batch_cb(pce.sound, pce.soundFrames);
+	}
+	video_cb(pce.picture, pce.width, pce.height, pce.pitch * sizeof(uint32_t));
+}
+
+// --- Loading ---
+
+static uint8_t* readFile(const char* path, size_t* size) {
+	FILE* f = path ? fopen(path, "rb") : NULL;
+	if (!f) {
+		return NULL;
+	}
+	fseek(f, 0, SEEK_END);
+	long const length = ftell(f);
+	fseek(f, 0, SEEK_SET);
+	uint8_t* data = length > 0 ? malloc((size_t) length) : NULL;
+	if (data && fread(data, 1, (size_t) length, f) != (size_t) length) {
+		free(data);
+		data = NULL;
+	}
+	fclose(f);
+	*size = data ? (size_t) length : 0;
+	return data;
+}
+
+// A file in a .zip or .7z
+static uint8_t* archiveRead(const char* archive, const char* name, size_t* size) {
+	char inner[4096];
+	int const written = snprintf(inner, sizeof(inner), "%s#%s", archive, name);
+	if (written < 0 || (size_t) written >= sizeof(inner)) {
+		return NULL;
+	}
+	void* data = NULL;
+	int64_t length = 0;
+	if (!file_archive_compressed_read(inner, &data, NULL, &length) || length <= 0) {
+		free(data);
+		return NULL;
+	}
+	*size = (size_t) length;
+	return data;
+}
+
+static bool named(const char* name, const char* extension) {
+	const char* const dot = name ? strrchr(name, '.') : NULL;
+	return dot && !strcasecmp(dot + 1, extension);
+}
+
+static void say(const char* text) {
+	struct retro_message message = { text, 360 };
+	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
+}
+
+bool retro_load_game(const struct retro_game_info* game) {
+	loaded = false;
+	if (!game || (!game->data && !game->path)) {
+		return false;
+	}
+	enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
+	if (!environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) {
+		return false;
+	}
+	// A frontend may hand over a whole .zip or .7z: then it's the first game in it
+	const uint8_t* data = game->data;
+	size_t size = game->size;
+	uint8_t* own = NULL;
+	bool super = named(game->path, "sgx");
+	if (game->path && path_is_compressed_file(game->path)) {
+		struct string_list* const games = file_archive_get_file_list(game->path, EXTENSIONS);
+		if (games && games->size) {
+			super = named(games->elems[0].data, "sgx");
+			own = archiveRead(game->path, games->elems[0].data, &size);
+		}
+		string_list_free(games);
+		data = own;
+	} else if (!data) {
+		data = own = readFile(game->path, &size);
+	}
+	enum PceModel model = super ? PCE_SUPERGRAFX : PCE_PC_ENGINE;
+	model = optionIs(environ_cb, "arq_pce_model", "pcengine") ? PCE_PC_ENGINE
+		: optionIs(environ_cb, "arq_pce_model", "turbografx") ? PCE_TURBOGRAFX
+		: optionIs(environ_cb, "arq_pce_model", "supergrafx") ? PCE_SUPERGRAFX : model;
+	bool const ok = data && pceLoad(&pce, data, size, model);
+	free(own);
+	if (!ok) {
+		say("arqPCE: this game couldn't be read");
+		return false;
+	}
+	loaded = true;
+	secondHeld = false;
+	readOptions();
+	describeButtons();
+	return true;
+}
+
+bool retro_load_game_special(unsigned type, const struct retro_game_info* info, size_t num) {
+	(void) type;
+	(void) info;
+	(void) num;
+	return false;
+}
+
+void retro_unload_game(void) {
+	if (loaded) {
+		pceUnload(&pce);
+		loaded = false;
+	}
+}
+
+unsigned retro_get_region(void) {
+	return RETRO_REGION_NTSC;
+}
+
+size_t retro_serialize_size(void) {
+	return loaded ? pceStateSize() : 0;
+}
+
+bool retro_serialize(void* data, size_t size) {
+	if (!loaded || size < pceStateSize()) {
+		return false;
+	}
+	pceSave(&pce, data);
+	return true;
+}
+
+bool retro_unserialize(const void* data, size_t size) {
+	return loaded && pceLoadState(&pce, data, size);
+}
+
+void retro_cheat_reset(void) {
+}
+
+void retro_cheat_set(unsigned index, bool enabled, const char* code) {
+	(void) index;
+	(void) enabled;
+	(void) code;
+}
+
+void* retro_get_memory_data(unsigned id) {
+	return !loaded ? NULL : id == RETRO_MEMORY_SAVE_RAM ? pce.s.backup : id == RETRO_MEMORY_SYSTEM_RAM ? pce.s.ram
+		: id == RETRO_MEMORY_VIDEO_RAM ? (void*) pce.s.vdc[0].vram : NULL;
+}
+
+size_t retro_get_memory_size(unsigned id) {
+	return !loaded ? 0 : id == RETRO_MEMORY_SAVE_RAM ? PCE_BACKUP : id == RETRO_MEMORY_SYSTEM_RAM
+		? (pce.model == PCE_SUPERGRAFX ? PCE_RAM : 0x2000) : id == RETRO_MEMORY_VIDEO_RAM ? sizeof pce.s.vdc[0].vram : 0;
+}

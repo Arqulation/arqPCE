@@ -11,6 +11,10 @@
 // in the vertical blank is as fresh as it can be
 #define FRAME_END 256
 
+// The 2 KiB of battery-backed memory that a CD-ROM unit or a save adapter adds. A program opens it before
+// it's used.
+#define BACKUP_AT 0x1EE000
+
 static bool second(const struct Pce* p) {
 	return p->model == PCE_SUPERGRAFX;
 }
@@ -159,7 +163,7 @@ static void displayWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t v
 
 uint8_t pceIoRead(struct Pce* p, struct HuC6280* c, uint32_t a) {
 	if (a < 0x1FE000) {
-		return 0xFF;
+		return p->s.backupOpen && a >> 11 == BACKUP_AT >> 11 ? p->s.backup[a & 0x7FF] : 0xFF;
 	}
 	switch (a >> 10 & 7) {
 	case 0:
@@ -174,7 +178,6 @@ uint8_t pceIoRead(struct Pce* p, struct HuC6280* c, uint32_t a) {
 		if ((a & 0xF) == 3) {
 			// The CD-ROM unit's: reading it locks the backup memory
 			p->s.backupOpen = false;
-			pceMap(p);
 		}
 		return 0xFF;
 	case 7:
@@ -189,6 +192,8 @@ void pceIoWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t value) {
 		if (p->bigCard && a >= 0x1FF0 && a <= 0x1FF3) {
 			p->s.bank = a & 3;
 			pceMap(p);
+		} else if (p->s.backupOpen && a >> 11 == BACKUP_AT >> 11) {
+			p->s.backup[a & 0x7FF] = value;
 		}
 		return;
 	}
@@ -207,7 +212,6 @@ void pceIoWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t value) {
 	case 6:
 		if ((a & 0xF) == 7 && (value & 0x80)) {
 			p->s.backupOpen = true;
-			pceMap(p);
 		}
 		break;
 	case 7:
@@ -243,7 +247,6 @@ void pceMap(struct Pce* p) {
 	for (unsigned i = 0; i < 4; i++) {
 		p->read[0xF8 + i] = p->write[0xF8 + i] = s->ram + (second(p) ? i * 0x2000 : 0);
 	}
-	(void) s->backupOpen;
 }
 
 // --- The machine ---
@@ -327,6 +330,9 @@ bool pceLoad(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model
 	p->width = 0;
 	p->frameRate = PCE_CLOCK / (PCE_LINE * 263.0);
 	powerOn(p);
+	// Empty, as the CD-ROM unit's own program leaves it: a mark, where it ends, and where the next save goes
+	static const uint8_t empty[8] = { 'H', 'U', 'B', 'M', 0x00, 0x88, 0x10, 0x80 };
+	memcpy(p->s.backup, empty, sizeof empty);
 	return true;
 }
 
