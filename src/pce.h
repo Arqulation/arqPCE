@@ -40,7 +40,8 @@ enum {
 #define PCE_BACKUP 0x800
 #define PCE_MAX_WIDTH 1130
 #define PCE_MAX_HEIGHT 242
-#define PCE_SOUND_FRAMES MIXER_ROOM
+// The most sound one frame makes. It's about 800, but a block transfer can hold a frame open for longer.
+#define PCE_SOUND_FRAMES 0x3000
 
 struct PceState {
 	struct HuC6280 cpu;

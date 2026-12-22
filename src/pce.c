@@ -55,6 +55,20 @@ static void setLimit(struct Pce* p) {
 	p->limit = s->frameDone ? INT32_MIN : limit;
 }
 
+// The sound up to now, into the frame's
+static void takeSound(struct Pce* p, int32_t now) {
+	struct PceState* const s = &p->s;
+	int32_t const end = now + s->soundOffset;
+	psgRun(&s->psg, &s->mixer, end / 6 > s->psg.now ? end / 6 : s->psg.now);
+	unsigned const frames = (unsigned) end / PCE_SAMPLE;
+	unsigned const room = PCE_SOUND_FRAMES - p->soundFrames;
+	int16_t lost[2 * MIXER_ROOM];
+	mixerTake(&s->mixer, frames, frames <= room ? p->sound + 2 * p->soundFrames : lost);
+	p->soundFrames += frames <= room ? frames : 0;
+	psgRebase(&s->psg, (int32_t) frames * (PCE_SAMPLE / 6));
+	s->soundOffset -= (int32_t) frames * PCE_SAMPLE;
+}
+
 void pceCatchUp(struct Pce* p, int32_t now) {
 	struct PceState* const s = &p->s;
 	while (now - s->lineAt >= PCE_LINE) {
@@ -64,6 +78,9 @@ void pceCatchUp(struct Pce* p, int32_t now) {
 		s->line++;
 		if (s->line == FRAME_END) {
 			s->frameDone = true;
+		}
+		if (s->lineAt + s->soundOffset > PCE_SAMPLE * (MIXER_ROOM - 200)) {
+			takeSound(p, s->lineAt);
 		}
 		if (s->line >= (s->longFrame ? 263 : 262)) {
 			s->line = 0;
@@ -349,21 +366,21 @@ void pceSetCentredSound(struct Pce* p, bool centred) {
 void pceRunFrame(struct Pce* p) {
 	struct PceState* const s = &p->s;
 	s->frameDone = false;
+	p->soundFrames = 0;
 	setLimit(p);
 	while (!s->frameDone) {
 		pceCpuRun(p);
-		pceCatchUp(p, s->cpu.clock);
+		// A block transfer can leave the processor frames ahead: the lines wait there for the next ones
+		do {
+			int32_t const lineEnd = s->lineAt + PCE_LINE;
+			pceCatchUp(p, s->cpu.clock < lineEnd ? s->cpu.clock : lineEnd);
+		} while (!s->frameDone && s->cpu.clock - s->lineAt >= PCE_LINE);
 	}
 	videoFinish(p);
 
 	int32_t const end = s->lineAt;
-	int32_t const soundEnd = end + s->soundOffset;
-	psgRun(&s->psg, &s->mixer, soundEnd / 6 > s->psg.now ? soundEnd / 6 : s->psg.now);
-	unsigned const frames = (unsigned) soundEnd / PCE_SAMPLE;
-	mixerTake(&s->mixer, frames, p->sound);
-	p->soundFrames = frames;
-	psgRebase(&s->psg, (int32_t) frames * (PCE_SAMPLE / 6));
-	s->soundOffset = soundEnd - (int32_t) frames * PCE_SAMPLE;
+	takeSound(p, end);
+	s->soundOffset += end;
 
 	// The clock starts again from 0 where the frame ended
 	pceCpuRebase(p, end);
@@ -423,7 +440,7 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	s->line = s->line < 262 ? s->line : 0;
 	s->cpu.clock = s->cpu.clock < 0 || s->cpu.clock > 65536 * 6 * 12 * 2 ? 0 : s->cpu.clock;
 	s->soundOffset = s->soundOffset < 0 || s->soundOffset >= PCE_SAMPLE ? 0 : s->soundOffset / 3 * 3;
-	s->psg.now = s->psg.now < 0 || s->psg.now > s->cpu.clock / 6 + 75 ? 0 : s->psg.now;
+	s->psg.now = s->psg.now < 0 || s->psg.now > 600 ? 0 : s->psg.now;
 	s->drawn = s->drawn > PCE_LINE / 2 ? 0 : s->drawn;
 	s->colourAddress &= 0x1FF;
 	for (unsigned i = 0; i < 512; i++) {
@@ -436,8 +453,8 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	s->bank &= 3;
 	pceCpuLoaded(p);
 	psgLoaded(&s->psg);
-	vdcLoaded(&s->vdc[0], s->cpu.clock);
-	vdcLoaded(&s->vdc[1], s->cpu.clock);
+	vdcLoaded(&s->vdc[0], 0);
+	vdcLoaded(&s->vdc[1], 0);
 	s->vdc[1].dot = s->vdc[0].dot;
 	pceMap(p);
 	videoColours(p);
