@@ -463,6 +463,7 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	s->bank &= 3;
 	pceCpuLoaded(p);
 	psgLoaded(&s->psg);
+	mixerLoaded(&s->mixer);
 	vdcLoaded(&s->vdc[0], 0);
 	vdcLoaded(&s->vdc[1], 0);
 	s->vdc[1].dot = s->vdc[0].dot;

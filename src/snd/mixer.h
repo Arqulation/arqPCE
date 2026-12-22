@@ -34,11 +34,14 @@ static inline void mixerAdd(struct Mixer* m, uint32_t time, int32_t left, int32_
 	const int16_t* const step = mixerStep[time % MIXER_PHASES];
 	int32_t* const l = m->left + sample;
 	int32_t* const r = m->right + sample;
+	// (unsigned, since sums that pass 32 bits on the way come back)
 	for (unsigned i = 0; i < MIXER_TAPS; i++) {
-		l[i] += step[i] * left;
-		r[i] += step[i] * right;
+		l[i] = (int32_t) ((uint32_t) l[i] + (uint32_t) step[i] * (uint32_t) left);
+		r[i] = (int32_t) ((uint32_t) r[i] + (uint32_t) step[i] * (uint32_t) right);
 	}
 }
 
+// After a save state is put back: a spoilt one's levels brought back into range
+void mixerLoaded(struct Mixer* m);
 // Ends a block of samples samples: writes them to out, 16-bit stereo
 void mixerTake(struct Mixer* m, unsigned samples, int16_t* out);

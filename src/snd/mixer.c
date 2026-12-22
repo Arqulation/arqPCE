@@ -60,3 +60,11 @@ void mixerTake(struct Mixer* m, unsigned samples, int16_t* out) {
 	memset(m->left + MIXER_ROOM + MIXER_TAPS - samples, 0, samples * sizeof(*m->left));
 	memset(m->right + MIXER_ROOM + MIXER_TAPS - samples, 0, samples * sizeof(*m->right));
 }
+
+void mixerLoaded(struct Mixer* m) {
+	int64_t* const levels[4] = { &m->levelLeft, &m->levelRight, &m->restLeft, &m->restRight };
+	for (unsigned i = 0; i < 4; i++) {
+		int64_t const most = INT64_C(1) << 40;
+		*levels[i] = *levels[i] > most ? most : *levels[i] < -most ? -most : *levels[i];
+	}
+}

@@ -226,6 +226,9 @@ void psgLoaded(struct Psg* p) {
 		c->period &= 0xFFF;
 		c->direct &= 31;
 		c->shift = (c->shift & 0x3FFFF) ? c->shift & 0x3FFFF : 1;
+		int32_t const loudest = 62 * gains[0];
+		c->left = c->left > loudest ? loudest : c->left < -loudest ? -loudest : c->left;
+		c->right = c->right > loudest ? loudest : c->right < -loudest ? -loudest : c->right;
 		int32_t const longest = 4096 * 256;
 		if (!moves(p, n)) {
 			c->next = FOREVER;

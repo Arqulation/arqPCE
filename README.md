@@ -19,7 +19,7 @@ Early: version 0.1, not released.
 | Controllers | Two-button and six-button pads, multitap, mouse | Read as programs read them (`padtest`) | With games |
 | SuperGrafx | Done | Three free programs, and every priority setting and the windows against Charles MacDonald's notes (`chiptest`) | Against a console |
 | HuCard sizes and mappings | Up to 2.5 MiB | Programs up to 128 KiB, and one of 2 MiB. How the other sizes repeat, and dumps with their bits reversed, by a made-up card (`chiptest`) | Real dumps |
-| Save states | Done | Saving and loading every frame changes nothing. 1,350 states with bytes changed at random ran without a memory error. | |
+| Save states | Done | Saving and loading every frame changes nothing. 4,000 states with bytes changed at random ran without a memory error. | |
 | Exact, Balanced and Fast | Done | Balanced leaves everything a program can read the same as Exact, over 800 frames of all 29. Fast runs them all. | How much faster on a handheld |
 | CD-ROM², PC-FX | Not started | | |
 
