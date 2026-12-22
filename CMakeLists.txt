@@ -58,6 +58,10 @@ target_link_libraries(pcerun arq_pce)
 add_executable(ssttest tests/ssttest.c)
 target_include_directories(ssttest PRIVATE src)
 
+# The sound generator against its manual
+add_executable(psgtest tests/psgtest.c)
+target_link_libraries(psgtest arq_pce)
+
 # The libretro core, with Arqulators' libretro pieces (core options) and RetroArch's archive reading for
 # games in a .zip or .7z (arqulators-archive)
 find_package(Threads REQUIRED)

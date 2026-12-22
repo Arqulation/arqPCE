@@ -25,7 +25,7 @@ void mixerInit(void) {
 	for (unsigned p = 0; p < MIXER_PHASES; p++) {
 		double shape[MIXER_TAPS], sum = 0;
 		for (unsigned i = 0; i < MIXER_TAPS; i++) {
-			double const x = i - (MIXER_TAPS / 2 - 1) - (double) p / MIXER_PHASES;
+			double const x = (double) i - (MIXER_TAPS / 2 - 1) - (double) p / MIXER_PHASES;
 			double const w = (x + MIXER_TAPS / 2) / MIXER_TAPS;
 			double const s = fabs(x) < 1e-9 ? 0.9 : sin(0.9 * pi * x) / (pi * x);
 			shape[i] = s * (0.42 - 0.5 * cos(2 * pi * w) + 0.08 * cos(4 * pi * w));

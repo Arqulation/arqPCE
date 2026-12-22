@@ -41,11 +41,12 @@ static void output(struct Psg* p, struct Mixer* m, unsigned n, int32_t at) {
 	int32_t left = 0, right = 0;
 	if (c->control & ON) {
 		int32_t v = c->control & DIRECT ? c->direct : noisy(p, n) ? (c->shift & 1 ? 31 : 0) : c->wave[c->index];
-		// Doubled, so its middle, 15.5, is a whole number
+		// Doubled, so its middle, 15.5, is a whole number. All six channels at their loudest then just fit in
+		// 16 bits, once the mixer has taken their average off.
 		v = p->centred ? 2 * v - 31 : 2 * v;
 		uint8_t const level = c->control & 31;
-		left = v * gain(p->balance >> 4, c->balance >> 4, level) / 2;
-		right = v * gain(p->balance & 15, c->balance & 15, level) / 2;
+		left = v * gain(p->balance >> 4, c->balance >> 4, level);
+		right = v * gain(p->balance & 15, c->balance & 15, level);
 	}
 	if (left != c->left || right != c->right) {
 		mixerAdd(m, (uint32_t) at, left - c->left, right - c->right);
