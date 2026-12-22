@@ -1,0 +1,439 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+
+#include "pce.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+// The frame ends once a television has shown the last of it, so what the program reads of the controllers
+// in the vertical blank is as fresh as it can be
+#define FRAME_END 256
+
+static bool second(const struct Pce* p) {
+	return p->model == PCE_SUPERGRAFX;
+}
+
+// --- Time ---
+
+static void updateIrq(struct Pce* p) {
+	struct PceState* const s = &p->s;
+	const struct Vdc* const a = &s->vdc[0];
+	const struct Vdc* const b = &s->vdc[1];
+	bool const active = a->irq || (second(p) && b->irq);
+	bool const was = s->cpu.off[HUC6280_IRQ1] == HUC6280_NEVER;
+	if (active != was) {
+		int32_t at = a->irqAt;
+		if (second(p)) {
+			at = active ? (a->irq ? a->irqAt : b->irqAt) : (a->irqAt > b->irqAt ? a->irqAt : b->irqAt);
+		}
+		pceCpuIrq(p, active, at);
+	}
+}
+
+static void run(struct Pce* p, int32_t now) {
+	struct PceState* const s = &p->s;
+	vdcRun(&s->vdc[0], now);
+	if (second(p)) {
+		vdcRun(&s->vdc[1], now);
+	}
+	updateIrq(p);
+}
+
+static void setLimit(struct Pce* p) {
+	const struct PceState* const s = &p->s;
+	int32_t limit = s->lineAt + PCE_LINE;
+	limit = s->vdc[0].next < limit ? s->vdc[0].next : limit;
+	if (second(p) && s->vdc[1].next < limit) {
+		limit = s->vdc[1].next;
+	}
+	p->limit = s->frameDone ? INT32_MIN : limit;
+}
+
+void pceCatchUp(struct Pce* p, int32_t now) {
+	struct PceState* const s = &p->s;
+	while (now - s->lineAt >= PCE_LINE) {
+		run(p, s->lineAt + PCE_LINE);
+		videoEndLine(p);
+		s->lineAt += PCE_LINE;
+		s->line++;
+		if (s->line == FRAME_END) {
+			s->frameDone = true;
+		}
+		if (s->line >= (s->longFrame ? 263 : 262)) {
+			s->line = 0;
+			s->longFrame = s->vceControl & 4;
+		}
+		videoStartLine(p);
+	}
+	run(p, now);
+	setLimit(p);
+}
+
+// --- The bus ---
+
+void pceStore(struct Pce* p, struct HuC6280* c, unsigned n, uint8_t value) {
+	c->clock += c->cycle;
+	pceCatchUp(p, c->clock);
+	vdcWrite(&p->s.vdc[second(p) && p->s.storeSecond], &c->clock, n ? n + 1 : 0, value);
+	setLimit(p);
+}
+
+// The displays' addresses. On a SuperGrafx: the first display, the HuC6202, the second and nothing, eight
+// bytes each.
+static uint8_t displayRead(struct Pce* p, struct HuC6280* c, uint32_t a) {
+	struct PceState* const s = &p->s;
+	unsigned n = 0;
+	if (second(p)) {
+		switch (a >> 3 & 3) {
+		case 1:
+			switch (a & 7) {
+			case 0:
+			case 1:
+				return s->priority[a & 1];
+			case 2:
+			case 4:
+				return (uint8_t) s->window[a >> 2 & 1];
+			case 3:
+			case 5:
+				return s->window[a >> 2 & 1] >> 8;
+			default:
+				return 0;
+			}
+		case 2:
+			n = 1;
+			break;
+		case 3:
+			return 0xFF;
+		default:
+			break;
+		}
+	}
+	uint8_t const v = vdcRead(&s->vdc[n], &c->clock, a & 3);
+	updateIrq(p);
+	setLimit(p);
+	return v;
+}
+
+static void displayWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t value) {
+	struct PceState* const s = &p->s;
+	unsigned n = 0;
+	if (second(p)) {
+		uint16_t* const w = &s->window[a >> 2 & 1];
+		switch (a >> 3 & 3) {
+		case 1:
+			videoDraw(p, c->clock);
+			switch (a & 7) {
+			case 0:
+			case 1:
+				s->priority[a & 1] = value;
+				break;
+			case 2:
+			case 4:
+				*w = (*w & 0x300) | value;
+				break;
+			case 3:
+			case 5:
+				*w = (uint16_t) ((*w & 0xFF) | (value & 3) << 8);
+				break;
+			case 6:
+				s->storeSecond = value & 1;
+				break;
+			default:
+				break;
+			}
+			return;
+		case 2:
+			n = 1;
+			break;
+		case 3:
+			return;
+		default:
+			break;
+		}
+	}
+	vdcWrite(&s->vdc[n], &c->clock, a & 3, value);
+	setLimit(p);
+}
+
+uint8_t pceIoRead(struct Pce* p, struct HuC6280* c, uint32_t a) {
+	if (a < 0x1FE000) {
+		return 0xFF;
+	}
+	switch (a >> 10 & 7) {
+	case 0:
+		// The video chips take the processor a cycle more
+		c->clock += c->cycle;
+		pceCatchUp(p, c->clock);
+		return displayRead(p, c, a);
+	case 1:
+		c->clock += c->cycle;
+		return videoRead(p, c->clock, a & 7);
+	case 6:
+		if ((a & 0xF) == 3) {
+			// The CD-ROM unit's: reading it locks the backup memory
+			p->s.backupOpen = false;
+			pceMap(p);
+		}
+		return 0xFF;
+	case 7:
+		return 0xFF;
+	default:
+		return pceCpuHardwareRead(p, a);
+	}
+}
+
+void pceIoWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t value) {
+	if (a < 0x1FE000) {
+		if (p->bigCard && a >= 0x1FF0 && a <= 0x1FF3) {
+			p->s.bank = a & 3;
+			pceMap(p);
+		}
+		return;
+	}
+	switch (a >> 10 & 7) {
+	case 0:
+		c->clock += c->cycle;
+		pceCatchUp(p, c->clock);
+		displayWrite(p, c, a, value);
+		break;
+	case 1:
+		c->clock += c->cycle;
+		pceCatchUp(p, c->clock);
+		videoWrite(p, c->clock, a & 7, value);
+		setLimit(p);
+		break;
+	case 6:
+		if ((a & 0xF) == 7 && (value & 0x80)) {
+			p->s.backupOpen = true;
+			pceMap(p);
+		}
+		break;
+	case 7:
+		break;
+	default:
+		pceCpuHardwareWrite(p, a, value);
+		break;
+	}
+}
+
+// What each 8 KiB bank of the processor's 2 MiB is
+void pceMap(struct Pce* p) {
+	struct PceState* const s = &p->s;
+	memset(p->read, 0, sizeof p->read);
+	memset(p->write, 0, sizeof p->write);
+	unsigned const n = p->romBanks;
+	for (unsigned i = 0; i < 0x80 && n; i++) {
+		unsigned bank;
+		if (p->bigCard) {
+			bank = i < 0x40 ? i : 0x40 + 0x40 * s->bank + (i & 0x3F);
+			bank = bank < n ? bank : bank % n;
+		} else if (n == 0x30) {
+			// 384 KiB: a 256 KiB chip, then a 128 KiB one from the middle on
+			bank = i < 0x40 ? i & 0x1F : 0x20 + (i & 0xF);
+		} else if (n == 0x60) {
+			// 768 KiB: 512 and 256
+			bank = i < 0x40 ? i : 0x40 + (i & 0x1F);
+		} else {
+			bank = i % n;
+		}
+		p->read[i] = p->rom + (size_t) bank * 0x2000;
+	}
+	for (unsigned i = 0; i < 4; i++) {
+		p->read[0xF8 + i] = p->write[0xF8 + i] = s->ram + (second(p) ? i * 0x2000 : 0);
+	}
+	(void) s->backupOpen;
+}
+
+// --- The machine ---
+
+void pceReset(struct Pce* p) {
+	struct PceState* const s = &p->s;
+	vdcReset(&s->vdc[0]);
+	vdcReset(&s->vdc[1]);
+	s->priority[0] = s->priority[1] = 0x11;
+	s->window[0] = s->window[1] = 0;
+	s->storeSecond = false;
+	s->bank = 0;
+	s->backupOpen = false;
+	s->player = s->scan = 0;
+	pceMap(p);
+	updateIrq(p);
+	psgPowerOn(&s->psg);
+	pceCpuReset(p);
+}
+
+static void powerOn(struct Pce* p) {
+	struct PceState* const s = &p->s;
+	bool const centred = s->psg.centred;
+	memset(s, 0, sizeof *s);
+	s->psg.centred = centred;
+	s->cpu.p = HUC6280_I | HUC6280_B;
+	s->cpu.s = 0xFF;
+	s->cpu.mpr[0] = 0xFF;
+	s->cpu.mpr[1] = 0xF8;
+	for (unsigned i = 0; i < HUC6280_LINES; i++) {
+		s->cpu.on[i] = s->cpu.off[i] = INT32_MIN / 2;
+	}
+	s->cpu.timerAt = HUC6280_NEVER;
+	s->line = FRAME_END;
+	vdcPowerOn(&s->vdc[0]);
+	vdcPowerOn(&s->vdc[1]);
+	videoColours(p);
+	videoStartLine(p);
+	pceReset(p);
+}
+
+static uint8_t mirrored(uint8_t b) {
+	b = (uint8_t) (b >> 4 | b << 4);
+	b = (uint8_t) ((b & 0xCC) >> 2 | (b & 0x33) << 2);
+	return (uint8_t) ((b & 0xAA) >> 1 | (b & 0x55) << 1);
+}
+
+bool pceLoad(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model) {
+	mixerInit();
+	pceUnload(p);
+	// Some copiers put 512 bytes of their own first
+	if (size % 0x2000 == 512) {
+		rom += 512;
+		size -= 512;
+	}
+	if (size < 0x2000 || size > 0x40 * 0x2000 * 5) {
+		return false;
+	}
+	unsigned const banks = (unsigned) ((size + 0x1FFF) / 0x2000);
+	p->rom = malloc((size_t) banks * 0x2000);
+	if (!p->rom) {
+		return false;
+	}
+	memset(p->rom, 0xFF, (size_t) banks * 0x2000);
+	memcpy(p->rom, rom, size);
+	// A TurboGrafx-16 card's data lines are the other way round, and so are some of their dumps. A program
+	// starts in the bank that holds its reset vector, from $E000 up, which says which way this is.
+	if (p->rom[0x1FFF] < 0xE0 && mirrored(p->rom[0x1FFF]) >= 0xE0) {
+		for (size_t i = 0; i < size; i++) {
+			p->rom[i] = mirrored(p->rom[i]);
+		}
+	}
+	p->romBanks = banks;
+	p->bigCard = banks > 0x80;
+	p->model = model;
+	memset(p->dots, 0, sizeof p->dots);
+	memset(p->rows, 0, sizeof p->rows);
+	for (unsigned i = 0; i < 263; i++) {
+		p->rows[i].dot = 4;
+	}
+	p->width = 0;
+	p->frameRate = PCE_CLOCK / (PCE_LINE * 263.0);
+	powerOn(p);
+	return true;
+}
+
+void pceUnload(struct Pce* p) {
+	free(p->rom);
+	p->rom = NULL;
+	p->romBanks = 0;
+}
+
+void pceSetCentredSound(struct Pce* p, bool centred) {
+	p->s.psg.centred = centred;
+}
+
+void pceRunFrame(struct Pce* p) {
+	struct PceState* const s = &p->s;
+	s->frameDone = false;
+	setLimit(p);
+	while (!s->frameDone) {
+		pceCpuRun(p);
+		pceCatchUp(p, s->cpu.clock);
+	}
+	videoFinish(p);
+
+	int32_t const end = s->lineAt;
+	int32_t const soundEnd = end + s->soundOffset;
+	psgRun(&s->psg, &s->mixer, soundEnd / 6 > s->psg.now ? soundEnd / 6 : s->psg.now);
+	unsigned const frames = (unsigned) soundEnd / PCE_SAMPLE;
+	mixerTake(&s->mixer, frames, p->sound);
+	p->soundFrames = frames;
+	psgRebase(&s->psg, (int32_t) frames * (PCE_SAMPLE / 6));
+	s->soundOffset = soundEnd - (int32_t) frames * PCE_SAMPLE;
+
+	// The clock starts again from 0 where the frame ended
+	pceCpuRebase(p, end);
+	vdcRebase(&s->vdc[0], end);
+	vdcRebase(&s->vdc[1], end);
+	s->mouseAt = s->mouseAt < INT32_MIN / 2 + end ? INT32_MIN / 2 : s->mouseAt - end;
+	s->lineAt = 0;
+	p->frameRate = PCE_CLOCK / (PCE_LINE * (s->longFrame ? 263.0 : 262.0));
+}
+
+// --- States ---
+
+#define STATE_MAGIC 0x45435041 // "APCE"
+#define STATE_VERSION 1
+
+struct StateHeader {
+	uint32_t magic, version, model, size;
+};
+
+size_t pceStateSize(void) {
+	return sizeof(struct StateHeader) + sizeof(struct PceState);
+}
+
+void pceSave(const struct Pce* p, uint8_t* data) {
+	struct StateHeader const h = { STATE_MAGIC, STATE_VERSION, p->model, sizeof(struct PceState) };
+	memcpy(data, &h, sizeof h);
+	memcpy(data + sizeof h, &p->s, sizeof p->s);
+}
+
+static void flag(bool* b) {
+	unsigned char c;
+	memcpy(&c, b, 1);
+	*b = c != 0;
+}
+
+bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
+	struct StateHeader h;
+	if (size < pceStateSize()) {
+		return false;
+	}
+	memcpy(&h, data, sizeof h);
+	if (h.magic != STATE_MAGIC || h.version != STATE_VERSION || h.model != (uint32_t) p->model || h.size != sizeof(struct PceState)) {
+		return false;
+	}
+	struct PceState* const s = &p->s;
+	bool const centred = s->psg.centred;
+	memcpy(s, data + sizeof h, sizeof *s);
+	flag(&s->frameDone);
+	flag(&s->longFrame);
+	flag(&s->storeSecond);
+	flag(&s->backupOpen);
+	flag(&s->psg.centred);
+	s->psg.centred = centred;
+	// States are made between frames, where the line starts at 0 and the processor is at most an
+	// instruction past it
+	s->lineAt = 0;
+	s->line = s->line < 262 ? s->line : 0;
+	s->cpu.clock = s->cpu.clock < 0 || s->cpu.clock > 65536 * 6 * 12 * 2 ? 0 : s->cpu.clock;
+	s->soundOffset = s->soundOffset < 0 || s->soundOffset >= PCE_SAMPLE ? 0 : s->soundOffset / 3 * 3;
+	s->psg.now = s->psg.now < 0 || s->psg.now > s->cpu.clock / 6 + 75 ? 0 : s->psg.now;
+	s->drawn = s->drawn > PCE_LINE / 2 ? 0 : s->drawn;
+	s->colourAddress &= 0x1FF;
+	for (unsigned i = 0; i < 512; i++) {
+		s->colours[i] &= 0x1FF;
+	}
+	s->window[0] &= 0x3FF;
+	s->window[1] &= 0x3FF;
+	s->player = s->player > PCE_PLAYERS ? PCE_PLAYERS : s->player;
+	s->mouseStep &= 3;
+	s->bank &= 3;
+	pceCpuLoaded(p);
+	psgLoaded(&s->psg);
+	vdcLoaded(&s->vdc[0], s->cpu.clock);
+	vdcLoaded(&s->vdc[1], s->cpu.clock);
+	s->vdc[1].dot = s->vdc[0].dot;
+	pceMap(p);
+	videoColours(p);
+	return true;
+}

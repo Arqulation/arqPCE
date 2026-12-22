@@ -1,0 +1,161 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+#pragma once
+
+#include "cpu/huc6280.h"
+#include "snd/huc6280psg.h"
+#include "snd/mixer.h"
+#include "vdc.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+// arqPCE: NEC's PC Engine and TurboGrafx-16, and the SuperGrafx, playing HuCards.
+
+enum PceModel { PCE_PC_ENGINE, PCE_TURBOGRAFX, PCE_SUPERGRAFX };
+
+// How closely the machine is followed. A state from one runs in the others.
+enum PceMode {
+	PCE_EXACT,    // everything where in time it happens
+	PCE_BALANCED, // the picture is made a line at a time
+	PCE_FAST,     // and what the display does to the processor's time is left out
+};
+
+enum PcePort { PCE_NOTHING, PCE_PAD, PCE_PAD6, PCE_MOUSE };
+
+enum {
+	PCE_I = 1 << 0, PCE_II = 1 << 1, PCE_SELECT = 1 << 2, PCE_RUN = 1 << 3,
+	PCE_UP = 1 << 4, PCE_RIGHT = 1 << 5, PCE_DOWN = 1 << 6, PCE_LEFT = 1 << 7,
+	PCE_III = 1 << 8, PCE_IV = 1 << 9, PCE_V = 1 << 10, PCE_VI = 1 << 11,
+};
+
+#define PCE_CLOCK 21477270.0 // the crystal, in Hz
+#define PCE_LINE 1365        // its ticks a line
+#define PCE_SAMPLE 450       // and a sample of sound: 47727 Hz
+#define PCE_SOUND_RATE (PCE_CLOCK / PCE_SAMPLE)
+#define PCE_PLAYERS 5
+#define PCE_RAM 0x8000
+#define PCE_BACKUP 0x800
+#define PCE_MAX_WIDTH 1130
+#define PCE_MAX_HEIGHT 242
+#define PCE_SOUND_FRAMES MIXER_ROOM
+
+struct PceState {
+	struct HuC6280 cpu;
+	struct Psg psg;
+	struct Mixer mixer;
+	int32_t soundOffset; // ticks between the mixer's block and the clock's zero
+
+	// Where the frame is
+	int32_t lineAt;  // when the line started
+	uint16_t line;   // of the frame, from the first after the vertical sync
+	bool frameDone;
+	uint16_t drawn;  // dots of the line sent to the picture
+
+	// The HuC6260 video colour encoder: its control register, table address and table
+	uint8_t vceControl;
+	uint16_t colourAddress;
+	uint16_t colours[512];
+	bool longFrame; // 263 lines, not 262
+
+	// The SuperGrafx's HuC6202, which joins the two displays
+	uint8_t priority[2];
+	uint16_t window[2];
+	bool storeSecond; // ST0, ST1 and ST2 go to the second display
+
+	// The controllers' side
+	uint8_t player; // the one the tap has picked
+	uint8_t scan;   // how many times they were read: a six-button pad gives its other half every second time
+	uint8_t mouseStep;
+	int8_t mouseX[PCE_PLAYERS], mouseY[PCE_PLAYERS];
+	int32_t mouseAt;
+
+	uint8_t bank; // the 512 KiB of a big HuCard shown in its second half
+	bool backupOpen;
+	uint8_t ram[PCE_RAM];
+	uint8_t backup[PCE_BACKUP];
+	struct Vdc vdc[2];
+};
+
+struct Pce {
+	struct PceState s;
+	enum PceModel model;
+	enum PceMode mode;
+	uint8_t* rom; // rounded up to whole 8 KiB banks
+	unsigned romBanks;
+	bool bigCard;
+	const uint8_t* read[256]; // each 8 KiB bank's memory, or NULL
+	uint8_t* write[256];
+
+	// What the player holds, for the next frame
+	enum PcePort port[PCE_PLAYERS];
+	uint16_t buttons[PCE_PLAYERS];
+	int16_t motionX[PCE_PLAYERS], motionY[PCE_PLAYERS]; // a mouse's, right and down
+	bool tap; // a multitap is plugged in; else the first player's controller is
+
+	// How the picture is shown: everything a television's tube could show, or only the display
+	bool overscan;
+
+	// The last frame: 0RGB8888, pitch pixels a row
+	const uint32_t* picture;
+	unsigned width, height, pitch;
+	double aspect; // of the whole picture, width to height
+
+	int16_t sound[2 * PCE_SOUND_FRAMES];
+	unsigned soundFrames;
+	double frameRate;
+
+	// Made from the state
+	uint32_t rgb[512];
+	struct PceRow { // each line of the frame, as drawn
+		uint8_t dot;     // ticks a dot
+		bool shown;
+		uint16_t left, width; // the display's, in dots
+	} rows[263];
+	uint32_t dots[263][PCE_LINE / 2 + 4];
+	uint32_t scaled[PCE_MAX_HEIGHT * PCE_MAX_WIDTH];
+	int32_t limit; // the processor runs until then
+};
+
+// The game is copied. False if it isn't one.
+bool pceLoad(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model);
+void pceUnload(struct Pce* p);
+void pceReset(struct Pce* p);
+void pceRunFrame(struct Pce* p);
+// The sound generator's version: the HuC6280A of later machines doesn't click when a level changes
+void pceSetCentredSound(struct Pce* p, bool centred);
+
+size_t pceStateSize(void);
+void pceSave(const struct Pce* p, uint8_t* data);
+// False, and nothing changed, if it isn't a state of this model's
+bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size);
+
+// --- Inside ---
+
+// Brings everything but the processor up to its clock
+void pceCatchUp(struct Pce* p, int32_t now);
+uint8_t pceIoRead(struct Pce* p, struct HuC6280* c, uint32_t address);
+void pceIoWrite(struct Pce* p, struct HuC6280* c, uint32_t address, uint8_t value);
+void pceStore(struct Pce* p, struct HuC6280* c, unsigned n, uint8_t value);
+void pceMap(struct Pce* p);
+
+void pceCpuRun(struct Pce* p);
+void pceCpuReset(struct Pce* p);
+void pceCpuRebase(struct Pce* p, int32_t by);
+void pceCpuLoaded(struct Pce* p);
+void pceCpuIrq(struct Pce* p, bool active, int32_t at);
+uint8_t pceCpuHardwareRead(struct Pce* p, uint32_t address);
+void pceCpuHardwareWrite(struct Pce* p, uint32_t address, uint8_t value);
+
+uint8_t pcePadsRead(struct Pce* p, uint8_t port);
+void pcePadsWrite(struct Pce* p, int32_t now, uint8_t before, uint8_t value);
+
+void videoColours(struct Pce* p);
+void videoStartLine(struct Pce* p);
+void videoDraw(struct Pce* p, int32_t now);
+void videoEndLine(struct Pce* p);
+void videoFinish(struct Pce* p);
+uint8_t videoRead(struct Pce* p, int32_t now, unsigned address);
+void videoWrite(struct Pce* p, int32_t now, unsigned address, uint8_t value);

@@ -10,7 +10,7 @@
 // and, when it wants them:
 //   HUC6280_ST(m, c, n, v)  ST0, ST1 or ST2 writing v (else a write to $1FE000, $1FE002 or $1FE003)
 //   HUC6280_IN(m, c)        the input port ($1000; else FF)
-//   HUC6280_OUT(m, c, v)    the output port written
+//   HUC6280_OUT(m, c, b, v) the output port written, which held b
 //   HUC6280_PSG(m, c, r, v) the sound generator's register r written
 //
 // c->clock already counts the cycle an access is in when the bus is called. A bus that holds the chip
@@ -32,7 +32,7 @@
 #define HUC6280_IN(m, c) 0xFF
 #endif
 #ifndef HUC6280_OUT
-#define HUC6280_OUT(m, c, v) ((void) 0)
+#define HUC6280_OUT(m, c, b, v) ((void) 0)
 #endif
 #ifndef HUC6280_PSG
 #define HUC6280_PSG(m, c, r, v) ((void) 0)
@@ -147,10 +147,13 @@ static void HUC6280_NAME(HardwareWrite)(HUC6280_BUS* m, struct HuC6280* c, uint3
 			c->timerAt = HUC6280_NEVER;
 		}
 		break;
-	case 4:
+	case 4: {
+		uint8_t const before = c->port;
+		(void) before;
 		c->port = v;
-		HUC6280_OUT(m, c, v);
+		HUC6280_OUT(m, c, before, v);
 		break;
+	}
 	case 5:
 		if ((a & 3) == 2) {
 			c->disableBefore = c->disable;

@@ -679,3 +679,51 @@ void vdcRebase(struct Vdc* v, int32_t by) {
 	v->satNext = back(v->satNext, by);
 	v->copyNext = back(v->copyNext, by);
 }
+
+static void flag(bool* b) {
+	unsigned char c;
+	memcpy(&c, b, 1);
+	*b = c != 0;
+}
+
+// After a state is put back: what a crafted one could leave outside this file's arrays or loops is brought
+// back in. One the chip saved stays as it was.
+void vdcLoaded(struct Vdc* v, int32_t now) {
+	bool* const flags[] = { &v->irq, &v->first, &v->blanking, &v->cut, &v->burst, &v->shown, &v->nextHasSprites,
+		&v->hasSprites, &v->satWanted, &v->satRuns, &v->copyWanted, &v->copyRuns };
+	for (unsigned i = 0; i < sizeof(flags) / sizeof(flags[0]); i++) {
+		flag(flags[i]);
+	}
+	int32_t const early = now - 16 * 1365, late = now + 0x10000 * 4 * 4 + 1365;
+#define WITHIN(t) ((t) == VDC_NEVER ? VDC_NEVER : (t) < early ? early : (t) > late ? late : (t))
+	for (unsigned i = 0; i < VDC_EVENTS; i++) {
+		v->at[i] = WITHIN(v->at[i]);
+	}
+	v->busyUntil = v->busyUntil < now ? v->busyUntil : WITHIN(v->busyUntil);
+	v->busyUntil = v->busyUntil == VDC_NEVER ? now : v->busyUntil;
+	v->satNext = WITHIN(v->satNext);
+	v->copyNext = WITHIN(v->copyNext);
+	v->dot0 = v->dot0 == VDC_NEVER ? now : WITHIN(v->dot0);
+	v->cellsAt = v->cellsAt == VDC_NEVER ? now : WITHIN(v->cellsAt);
+#undef WITHIN
+	v->dot = v->dot == 4 || v->dot == 3 || v->dot == 2 ? v->dot : 4;
+	v->select &= 31;
+	v->phase &= 3;
+	v->left = v->left ? v->left : 1;
+	v->scrollX &= 0x3FF;
+	v->lineRow &= 0x1FF;
+	v->start = v->start > 8 * 162 ? 8 * 162 : v->start;
+	v->width = v->width > VDC_MAX_DOTS ? VDC_MAX_DOTS : v->width & ~7;
+	v->characters = v->characters > VDC_MAX_DOTS / 8 + 1 ? VDC_MAX_DOTS / 8 + 1 : v->characters;
+	v->fetched = v->fetched > v->characters ? v->characters : v->fetched;
+	v->part = v->part > 2 ? 0 : v->part;
+	v->cellCount = v->cellCount > 16 ? 16 : v->cellCount;
+	v->cellsFetched = v->cellsFetched > v->cellCount ? v->cellCount : v->cellsFetched;
+	v->cellDots = v->cellDots == 8 || v->cellDots == 16 ? v->cellDots : 4;
+	for (unsigned i = 0; i < 16; i++) {
+		v->cells[i].colour &= 15;
+	}
+	v->hitX = v->hitX < 0 || v->hitX >= VDC_MAX_DOTS ? -1 : v->hitX;
+	v->satWord &= 255;
+	schedule(v);
+}
