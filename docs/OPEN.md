@@ -33,8 +33,24 @@ of trust is the maker's manual, then a measurement on a console. What another em
 | **The noise's shift register.** Not documented. | 18 bits with taps at 0 and 11, this emulator's own. | A recording of a long run of it |
 | **The HuC6280 against the HuC6280A.** The first is said to click as a level changes and the second not to. | The clicks are kept, and an option picks the A. | Recordings of both |
 
+## The CD-ROM²
+
+| Question | What arqPCE does | What would settle it |
+| --- | --- | --- |
+| **How long the head takes to move.** No measurement found. | From the disc's geometry: 0.1 s for a short hop, else 0.23 s and up to about 2.7 s more across the whole disc. Disc Speed (Fast) makes it a quarter. | Timings of reads far apart, on a console |
+| **How much the drive reads ahead.** | Eight sectors past what was asked for, so a read that follows on doesn't wait. | The same |
+| **How long the disc takes to start.** | 1.8 s from the first command. A look for a disc says not ready meanwhile; any other command waits. | A timing on a console |
+| **The voice chip's clock.** The notes disagree: 32 kHz, or about 0.3% more. | 32 kHz divided by 1 to 16. | A recording of a long sample |
+| **How loud the disc and the voices are beside the sound generator.** The circuit gives the mix, not each chip's level. | The disc at most 0.76 of the six channels together, a voice 0.63, with an option for each. | Recordings of a console |
+| **The fader's curve.** | A straight line over 6 or 2.5 seconds. | A recording |
+| **$1803's bit 1.** Said to be which side's sample $1805 and $1806 hold. | It follows the disc's 44.1 kHz left and right clock. | A test on a console |
+| **Pausing or playing on when nothing plays.** | An error (2C). | A test on a console |
+| **The first bytes of where the music is (DD).** The BIOS manual gives the fields, not every value of the first. | 0 playing, 2 paused, 3 stopped. | A test on a console |
+| **The Arcade Card's trigger set to 11.** The notes say both "either byte" and "only $1AxA". | Only $1AxA. | A test on a console |
+
 ## Not done
 
-- The CD-ROM² and its cards, and the PC-FX: later stages (docs/PLAN.md).
+- The PC-FX: a later stage (docs/PLAN.md).
+- CD+G, the graphics some music discs carry. The subchannels it comes in are there.
 - A HuCard with memory of its own beside the program (one game's), and cards with other mappings.
 - The blur the HuC6260 can add between lines, and the dot it repeats when its table is touched.

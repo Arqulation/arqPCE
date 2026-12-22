@@ -1,14 +1,14 @@
 # arqPCE
 
 A libretro core, with its own standalone app, for NEC's PC Engine, TurboGrafx-16 and SuperGrafx, for ARM and
-x86 handhelds. It plays HuCards. CD-ROM games aren't supported yet.
+x86 handhelds. It plays HuCards and CD-ROM² discs, with the Super System Card's and the Arcade Card's memory.
 
-It's written from Hudson's manuals for the chips and from measurements on consoles, not from another
+It's written from the makers' manuals for the chips and from measurements on consoles, not from another
 emulator's code.
 
 ## Status
 
-Early: version 0.1, not released.
+Early: version 0.1. CD-ROM² is new, and hasn't been run with a real System Card yet.
 
 | Part | State | Checked | Not checked |
 | --- | --- | --- | --- |
@@ -19,9 +19,14 @@ Early: version 0.1, not released.
 | Controllers | Two-button and six-button pads, multitap, mouse | Read as programs read them (`padtest`) | With games |
 | SuperGrafx | Done | Three free programs, and every priority setting and the windows against Charles MacDonald's notes (`chiptest`) | Against a console |
 | HuCard sizes and mappings | Up to 2.5 MiB | Programs up to 128 KiB, and one of 2 MiB. How the other sizes repeat, and dumps with their bits reversed, by a made-up card (`chiptest`) | Real dumps |
-| Save states | Done | Saving and loading every frame changes nothing. 4,000 states with bytes changed at random ran without a memory error. | |
+| Save states | Done | Saving and loading every frame changes nothing, with discs too. 10,000 states with bytes changed at random, 6,000 of them of the CD-ROM² unit, ran without a memory error. | |
 | Exact, Balanced and Fast | Done | Balanced leaves everything a program can read the same as Exact, over 800 frames of all 29. Fast runs them all. | How much faster on a handheld |
-| CD-ROM², PC-FX | Not started | | |
+| CD-ROM² drive | Done: data, music, table of contents, subchannels, disc swapping | John Brandwood's `scsitest`: all 16 parts run, with the bus phases, interrupts and aborts his console readings describe. `cdtest`, with a disc made up for it, checks every byte read. 17 of 19 free discs run, started by a stand-in for the System Card written for testing. The other two start, but write with the real card's letters | A real System Card and commercial discs. How long a seek takes is a model, not a measurement |
+| ADPCM | Done | `okitest`'s flags and 17-bit length are as its author read them on a console. The voice decoded matches Beetle PCE's (correlation over 0.9 in 25 of 28 tenths of a second) | How loud it is beside the rest |
+| Fader, saves' memory, CD-ROM² interrupts | Done | `cdtest` | With games |
+| Super System Card | Done | 12 free discs that need it | With games |
+| Arcade Card | Done | One free disc that needs it, and `cdtest` | With games |
+| PC-FX | Not started | | |
 
 **No commercial games and no real devices have been tested.** 64-bit and 32-bit ARM builds give the same
 picture and sound as x86-64 for every program tried, under QEMU.
@@ -35,18 +40,33 @@ picture and sound as x86-64 for every program tried, under QEMU.
 
 ## What it opens
 
-`.pce` for the PC Engine and TurboGrafx-16, `.sgx` for the SuperGrafx, and either inside a `.zip` or `.7z`.
-No BIOS is needed.
+- **HuCards**: `.pce` for the PC Engine and TurboGrafx-16, `.sgx` for the SuperGrafx. They need no BIOS.
+- **Discs**: `.cue`, `.chd`, `.ccd`, `.mds`, `.iso` and `.ecm`, and an `.m3u` that lists a game's discs.
+- Either inside a `.zip` or `.7z`.
+
+Discs need a System Card, dumped from your own, in the frontend's system folder:
+
+| File | Card |
+| --- | --- |
+| `syscard3.pce` | Super System Card 3.0, which runs nearly every disc |
+| `syscard3u.pce` | Its American version |
+| `syscard2.pce`, `syscard2u.pce` | System Card 2.0, and its American version |
+| `syscard1.pce` | System Card 1.0 |
+| `gexpress.pce` | The card that Games Express's discs need |
+
+The first of these that's there is used, unless the System Card option picks another.
 
 ## Options
 
-- **System**: Mode and Console. Exact does everything when the console does. Balanced draws the picture a
+- **System**: Mode, Console and System Card. Exact does everything when the console does. Balanced draws the picture a
   line at a time. Fast also counts the processor's time an instruction at a time, and leaves out its waits
   for the display. States load in any of them. Some American games run only with Console set to TurboGrafx-16.
 - **Video**: Crop Borders.
-- **Audio**: Sound Chip, the first consoles' HuC6280 or the later HuC6280A.
+- **Audio**: Sound Chip, the first consoles' HuC6280 or the later HuC6280A. CD Volume and ADPCM Volume.
 - **Input**: Multitap and Mouse Speed. Each player's controller is picked in the frontend: a two-button pad, a
   six-button pad or a mouse.
+- **Media and Saves**: CD-ROM Memory (an Arcade Card, a Super System Card or neither), Disc Speed, and how discs in
+  archives are read.
 
 ## Controls
 
@@ -68,6 +88,8 @@ That makes `arq_pce_libretro.so`. Add `-DARQ_PCE_APP=ON` for the app, `arq_pce`,
 ## Tests
 
     ./build/pcerun --frames 600 --ppm 599:frame.ppm game.pce   # runs a game with no window
+    ./build/pcerun --cd game.cue syscard3.pce                  # a disc (--cd-log lists the drive's commands)
+    ./build/cdtest                                             # the CD-ROM² unit, with a disc made up for it
     ./build/psgtest                                            # the sound generator
     ./build/chiptest                                           # interrupts, card banks, the SuperGrafx
     ./build/padtest                                            # the controllers
@@ -77,10 +99,13 @@ That makes `arq_pce_libretro.so`. Add `-DARQ_PCE_APP=ON` for the app, `arq_pce`,
 
 ## Credits
 
-- Hudson Soft, whose manuals describe the HuC6280, its sound generator, the HuC6270 and the HuC6260.
+- Hudson Soft, whose manuals describe the HuC6280, its sound generator, the HuC6270, the HuC6260 and the CD-ROM²'s
+  BIOS, and OKI, whose data sheet describes the MSM5205.
 - Charles MacDonald, whose notes on the TurboGrafx-16 and the SuperGrafx fill in what the manuals leave out.
 - srg320, whose logic analyser captures show when the chips do what.
-- John Brandwood, whose test programs and measurements set the timing of a line.
+- John Brandwood, whose test programs and measurements set the timing of a line and of the CD-ROM²'s bus.
+- dshadoff, for readings of the display and the CD-ROM²'s bus on real consoles.
+- Ki and the Mednafen team, for their notes on the ADPCM hardware, and Tomaitheous, for notes on the Arcade Card.
 - Paul Clifford and Emanuel Schleussinger, for their notes on the sound and the display.
 - SingleStepTests, for the processor's tests, and Beetle PCE and Mednafen, to compare pictures with.
 - [Arqulators](https://github.com/Arqulation/Arqulators): the libretro pieces and the app.
