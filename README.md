@@ -12,13 +12,13 @@ Early: version 0.1, not released.
 
 | Part | State | Checked | Not checked |
 | --- | --- | --- | --- |
-| HuC6280 processor | Done | SingleStepTests: 640,000 tests of every opcode give the same registers, memory, length and order of cycles, but for the differences in docs/OPEN.md | Interrupts and the timer against a console |
+| HuC6280 processor | Done | SingleStepTests: 640,000 tests of every opcode give the same registers, memory, length and order of cycles, but for the differences in docs/OPEN.md | The timer and interrupts are held to the manual (`chiptest`), not to a console |
 | HuC6270 display | Done | 29 free programs compared with Beetle's picture at one moment each. 17 are the same dot for dot. 4 show other timing figures, 5 show memory and colours they never set, 2 place their enemies at random, and 1 reads past the display's memory (docs/OPEN.md). When a write to the scroll registers still counts for the next line agrees with John Brandwood's measurements at all three dot clocks. | How long its copies and the processor's writes take, against a console |
 | HuC6260 colours | Done | As above | The exact shades |
 | Sound | Done | Pitch, level, balance, direct output, noise rate and pitch bend against the manual (`psgtest`) | Against a recording. What the noise sounds like is a guess. |
 | Controllers | Two-button and six-button pads, multitap, mouse | Read as programs read them (`padtest`) | With games |
-| SuperGrafx | Done | Three free programs | The windows and the two other priority settings |
-| HuCard sizes and mappings | Up to 2.5 MiB | Up to 128 KiB, and one 2 MiB card | Other sizes. TurboGrafx-16 dumps with their bits reversed |
+| SuperGrafx | Done | Three free programs, and every priority setting and the windows against Charles MacDonald's notes (`chiptest`) | Against a console |
+| HuCard sizes and mappings | Up to 2.5 MiB | Programs up to 128 KiB, and one of 2 MiB. How the other sizes repeat, and dumps with their bits reversed, by a made-up card (`chiptest`) | Real dumps |
 | Save states | Done | Saving and loading every frame changes nothing. 1,350 states with bytes changed at random ran without a memory error. | |
 | Exact, Balanced and Fast | Done | Balanced leaves everything a program can read the same as Exact, over 800 frames of all 29. Fast runs them all. | How much faster on a handheld |
 | CD-ROM², PC-FX | Not started | | |
@@ -69,6 +69,7 @@ That makes `arq_pce_libretro.so`. Add `-DARQ_PCE_APP=ON` for the app, `arq_pce`,
 
     ./build/pcerun --frames 600 --ppm 599:frame.ppm game.pce   # runs a game with no window
     ./build/psgtest                                            # the sound generator
+    ./build/chiptest                                           # interrupts, card banks, the SuperGrafx
     ./build/padtest                                            # the controllers
     ./build/ssttest <SingleStepTests>/v1                       # the processor
     ./build/coretest build/arq_pce_libretro.so game.pce        # the libretro core and its states

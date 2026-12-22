@@ -1,0 +1,261 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+
+// chiptest: parts no public test program reaches, run on the whole machine and held to the manuals and to
+// Charles MacDonald's notes: the timer, which interrupt comes first, when one is taken after CLI, how a
+// HuCard's banks repeat, dumps with their bits reversed, and the SuperGrafx's priorities and windows.
+
+#include "pce.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static struct Pce* p;
+static uint8_t card[0x80 * 0x2000];
+static unsigned bad;
+
+static void check(const char* what, long got, long wanted) {
+	bool const ok = got == wanted;
+	printf("%-58s %6ld, wanted %6ld%s\n", what, got, wanted, ok ? "" : " WRONG");
+	bad += !ok;
+}
+
+// A card whose program is code, at $E000, with every interrupt's handler where handlers says
+static void boot(const uint8_t* code, size_t size, const uint16_t vectors[5], enum PceModel model) {
+	memset(card, 0xEA, 0x2000);
+	memcpy(card, code, size);
+	for (unsigned i = 0; i < 5; i++) {
+		card[0x1FF6 + 2 * i] = (uint8_t) vectors[i];
+		card[0x1FF7 + 2 * i] = vectors[i] >> 8;
+	}
+	pceLoad(p, card, 0x2000, model);
+}
+
+static void interrupts(void) {
+	// CSH; MPR0 = $FF, MPR1 = $F8; timer reload 3, on; CLI; then INX for ever. The timer's handler counts
+	// in $2000 and keeps X's value there in $2010 on.
+	static const uint8_t code[] = {
+		0xD4,             // CSH
+		0xA9, 0xFF, 0x53, 0x01, 0xA9, 0xF8, 0x53, 0x02, // TAM
+		0xA2, 0xFF, 0x9A, // stack
+		0x64, 0x00,       // STZ $00
+		0xA9, 0x03, 0x8D, 0x00, 0x0C, // reload 3
+		0xA9, 0x01, 0x8D, 0x01, 0x0C, // start
+		0x58,             // CLI
+		0xEA, 0x80, 0xFD, // NOP, back to it
+	};
+	uint8_t program[0x200];
+	memset(program, 0xEA, sizeof program);
+	memcpy(program, code, sizeof code);
+	// $E100: the timer's handler
+	static const uint8_t timer[] = { 0x8D, 0x03, 0x14, 0xE6, 0x00, 0x40 };
+	memcpy(program + 0x100, timer, sizeof timer);
+	uint16_t const vectors[5] = { 0xE180, 0xE180, 0xE100, 0xE180, 0xE000 };
+	program[0x180] = 0x40;
+	boot(program, sizeof program, vectors, PCE_PC_ENGINE);
+	for (unsigned i = 0; i < 10; i++) {
+		pceRunFrame(p);
+	}
+	uint8_t const before = p->s.ram[0];
+	for (unsigned i = 0; i < 24; i++) {
+		pceRunFrame(p);
+	}
+	// Every 4 * 1024 cycles of three ticks
+	long const ticks = 24L * PCE_LINE * 262;
+	check("timer interrupts in 24 frames, reload 3 (low 8 bits)", (uint8_t) (p->s.ram[0] - before), ticks / (4 * 1024 * 3) & 0xFF);
+
+	// All three lines at once: the timer first, then IRQ1, then IRQ2. Each handler writes its number and
+	// lets its own line go.
+	struct HuC6280* const c = &p->s.cpu;
+	static const uint8_t wait[] = { 0x58, 0xE8, 0xEA, 0x80, 0xFD }; // CLI, INX, NOP, back to it. X was $FF
+	memset(program, 0xEA, sizeof program);
+	memcpy(program, code, 14);
+	memcpy(program + 14, wait, sizeof wait);
+	program[0x100] = 0x40;
+	program[0x110] = 0x40;
+	program[0x120] = 0x40;
+	uint16_t const three[5] = { 0xE100, 0xE110, 0xE120, 0xE180, 0xE000 };
+	boot(program, sizeof program, three, PCE_PC_ENGINE);
+	c->timerAt = HUC6280_NEVER;
+	for (unsigned i = 0; i < 3; i++) {
+		c->on[i] = 0;
+		c->off[i] = HUC6280_NEVER;
+	}
+	c->changed = 7;
+	uint16_t seen[4] = { 0 };
+	unsigned n = 0;
+	uint8_t x = 0;
+	for (unsigned i = 0; i < 200 && n < 3; i++) {
+		p->limit = c->clock + 1;
+		pceCpuRun(p);
+		if (c->pc == 0xE100 || c->pc == 0xE110 || c->pc == 0xE120) {
+			x = n ? x : c->x;
+			seen[n++] = c->pc;
+			unsigned const line = (c->pc - 0xE100u) / 16;
+			c->off[line] = c->clock;
+		}
+	}
+	check("first of three interrupts: the timer's", seen[0], 0xE120);
+	check("then IRQ1", seen[1], 0xE110);
+	check("then IRQ2", seen[2], 0xE100);
+	check("the INX after CLI runs before it, so X is", x, 0);
+}
+
+static void banks(void) {
+	// Each bank's first byte is its number
+	static const struct { unsigned banks, bank, wanted; } cases[] = {
+		{ 0x20, 0x21, 0x01 }, { 0x20, 0x7F, 0x1F },
+		{ 0x30, 0x1F, 0x1F }, { 0x30, 0x20, 0x00 }, { 0x30, 0x40, 0x20 }, { 0x30, 0x50, 0x20 },
+		{ 0x40, 0x40, 0x00 }, { 0x60, 0x3F, 0x3F }, { 0x60, 0x40, 0x40 }, { 0x60, 0x60, 0x40 },
+		{ 0x80, 0x7F, 0x7F },
+	};
+	unsigned wrong = 0;
+	for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+		memset(card, 0xEA, sizeof card);
+		for (unsigned b = 0; b < cases[i].banks; b++) {
+			card[b * 0x2000] = (uint8_t) b;
+		}
+		card[0x1FFF] = 0xE0;
+		pceLoad(p, card, cases[i].banks * 0x2000u, PCE_PC_ENGINE);
+		wrong += p->read[cases[i].bank][0] != cases[i].wanted;
+	}
+	check("banks not where they repeat", (long) wrong, 0);
+	// Reversed: the reset vector's $E0 reads as $07
+	memset(card, 0, 0x2000);
+	card[0] = 0x2B;
+	card[0x1FFF] = 0x07;
+	pceLoad(p, card, 0x2000, PCE_TURBOGRAFX);
+	check("a reversed dump put right", p->read[0][0], 0xD4);
+}
+
+// --- The SuperGrafx ---
+
+static void io(uint32_t address, uint8_t value) {
+	pceIoWrite(p, &p->s.cpu, 0x1FE000 + address, value);
+}
+
+static void display(unsigned n, uint8_t r, uint16_t value) {
+	io(n * 16, r);
+	io(n * 16 + 2, (uint8_t) value);
+	io(n * 16 + 3, value >> 8);
+}
+
+// Each display with a background in some columns and sprites in others, so that every pair of nothing, a
+// background and a sprite meets somewhere
+static const unsigned spriteAt[2][4] = { { 64, 80, 224, 1000 }, { 0, 16, 64, 160 } };
+
+static char shows(unsigned n, unsigned column) {
+	for (unsigned i = 0; i < 4; i++) {
+		if (column * 8 >= spriteAt[n][i] && column * 8 < spriteAt[n][i] + 16) {
+			return '2';
+		}
+	}
+	return (n ? column / 2 : column / 4) & 1 ? '1' : '0';
+}
+
+static void scene(unsigned n) {
+	struct Vdc* const v = &p->s.vdc[n];
+	memset(v->vram, 0, sizeof v->vram);
+	// Characters 256 (empty) and 257 (colour 1); sprite pattern at $5000, all colour 1
+	for (unsigned i = 0; i < 8; i++) {
+		v->vram[257 * 16 + i] = 0x00FF;
+	}
+	for (unsigned i = 0; i < 16; i++) {
+		v->vram[0x5000 + i] = 0xFFFF;
+	}
+	for (unsigned row = 0; row < 32; row++) {
+		for (unsigned column = 0; column < 32; column++) {
+			bool const there = n ? (column / 2) & 1 : column / 4 & 1;
+			v->vram[row * 32 + column] = (uint16_t) (256 + there + (n ? 0x1000 : 0));
+		}
+	}
+	memset(v->sat, 0, sizeof v->sat);
+	for (unsigned i = 0; i < 4; i++) {
+		uint16_t* const s = v->sat + 4 * i;
+		s[0] = 64 + 100;
+		s[1] = (uint16_t) (32 + spriteAt[n][i]);
+		s[2] = 0x5000 >> 5;
+		s[3] = (uint16_t) (0x80 | n);
+	}
+	display(n, 5, 0x00C0);
+	display(n, 9, 0);
+	display(n, 7, 0);
+	display(n, 8, 0);
+}
+
+#define ROW 108 // of the picture, through the sprites
+
+static void superGrafx(void) {
+	static const uint8_t halt[] = { 0xD4, 0x80, 0xFE };
+	uint16_t const vectors[5] = { 0xE000, 0xE000, 0xE000, 0xE000, 0xE000 };
+	boot(halt, sizeof halt, vectors, PCE_SUPERGRAFX);
+	pceRunFrame(p);
+	scene(0);
+	scene(1);
+	// Colour numbers to see: background 1 and 2 (1, 17), sprites 1 and 2 (257, 273), neither (0)
+	static const uint16_t numbers[5] = { 0, 1, 17, 257, 273 };
+	for (unsigned i = 0; i < 512; i++) {
+		p->s.colours[i] = 0;
+	}
+	for (unsigned i = 0; i < 5; i++) {
+		p->s.colours[numbers[i]] = (uint16_t) i;
+	}
+	videoColours(p);
+	unsigned pairs = 0;
+	for (unsigned mode = 0; mode < 4; mode++) {
+		unsigned wrong = 0;
+		io(8, 0x11);
+		io(9, (uint8_t) ((mode << 2 | 3) << 4));
+		pceRunFrame(p);
+		pceRunFrame(p);
+		for (unsigned column = 0; column < 32; column++) {
+			char const one = shows(0, column), two = shows(1, column);
+			// By MacDonald's notes: the first display in front, but in mode 1 its sprites behind the second's
+			// background, and in mode 2 its background behind the second's sprites
+			bool useSecond = one == '0' || (mode == 1 && one == '2' && two == '1') || (mode == 2 && one == '1' && two == '2');
+			useSecond = useSecond && two != '0';
+			unsigned const wanted = useSecond ? (two == '1' ? 2 : 4) : one == '0' ? 0 : one == '1' ? 1 : 3;
+			uint32_t const got = p->picture[ROW * p->pitch + column * 8 + 3] & 0xFF;
+			wrong += got != wanted * 255 / 7;
+			pairs |= 1u << ((one - '0') * 3 + two - '0');
+		}
+		char what[64];
+		snprintf(what, sizeof what, "priority setting %u: characters shown wrong", mode);
+		check(what, (long) wrong, 0);
+	}
+	check("every pair of layers met", (long) pairs, 0x1FF);
+
+	// Windows: the first 24 dots of the display wide, the second 48. Neither shows nothing, the first the
+	// first display, the second the second, both both.
+	unsigned const left = vdcLeft(&p->s.vdc[0]) - 224 / 4;
+	unsigned const one = 64 + left + 24, two = 64 + left + 48;
+	io(8, 0x23);
+	io(9, 0x01);
+	io(10, (uint8_t) one);
+	io(11, one >> 8);
+	io(12, (uint8_t) two);
+	io(13, two >> 8);
+	pceRunFrame(p);
+	pceRunFrame(p);
+	const uint32_t* const line = p->picture + ROW * p->pitch;
+	check("both windows: the second's sprite through the first", line[3] & 0xFF, 4 * 255 / 7);
+	check("the second window: the second display alone", line[27] & 0xFF, 4 * 255 / 7);
+	check("no window: nothing", line[67] & 0xFF, 0);
+	check("the first window's edge", line[23] & 0xFF, 4 * 255 / 7);
+}
+
+int main(void) {
+	p = calloc(1, sizeof *p);
+	if (!p) {
+		return 2;
+	}
+	interrupts();
+	banks();
+	superGrafx();
+	printf(bad ? "%u wrong\n" : "all as documented\n", bad);
+	pceUnload(p);
+	free(p);
+	return bad != 0;
+}

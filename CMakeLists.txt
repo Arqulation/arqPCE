@@ -58,9 +58,13 @@ target_link_libraries(pcerun arq_pce)
 add_executable(ssttest tests/ssttest.c)
 target_include_directories(ssttest PRIVATE src)
 
-# The controllers, read as programs read them; and save states with bytes changed at random
+# The controllers, read as programs read them
 add_executable(padtest tests/padtest.c)
 target_link_libraries(padtest arq_pce)
+# The timer, interrupts, HuCard banks and the SuperGrafx's priorities
+add_executable(chiptest tests/chiptest.c)
+target_link_libraries(chiptest arq_pce)
+# Save states with bytes changed at random
 add_executable(statefuzz tests/statefuzz.c)
 target_link_libraries(statefuzz arq_pce)
 
@@ -96,3 +100,4 @@ target_link_libraries(coretest ZLIB::ZLIB dl)
 enable_testing()
 add_test(NAME psg COMMAND psgtest)
 add_test(NAME pads COMMAND padtest)
+add_test(NAME chips COMMAND chiptest)
