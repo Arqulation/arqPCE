@@ -55,6 +55,13 @@ Its 65C02 (`cpu/m6502`) isn't used: the HuC6280 takes its cycles in another orde
 cycles, not three) and has 23 instructions of its own, so one file for both would be mostly switches.
 The HuC6280 and its PSG are written to move there.
 
+## Rule for sources
+
+Code from another source is adapted, never copied as it is, and GPL code may be used.
+Facts that have to be exact (opcodes, timings, chip tables) stay exact. So far nothing here is adapted from
+other code: it's all written from the documents above. If that changes, the source, its licence and its
+author go here and in the README.
+
 ## Design
 
 - A clock of 21.477 MHz counts everything; a line is 1365 of them, a frame 262 or 263 lines.
