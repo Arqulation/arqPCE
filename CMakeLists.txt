@@ -58,6 +58,11 @@ endif()
 add_executable(pcerun tests/pcerun.c)
 target_include_directories(pcerun PRIVATE libretro)
 target_link_libraries(pcerun arq_pce arqulators-disc)
+# The same, watching what a disc's program does (pcerun.c's --trace)
+add_executable(pcetrace tests/pcerun.c tests/trace.c ${CORE_SOURCES})
+target_compile_definitions(pcetrace PRIVATE PCE_TRACE)
+target_include_directories(pcetrace PRIVATE src libretro)
+target_link_libraries(pcetrace arqulators-disc m)
 
 # The HuC6280 against SingleStepTests' files
 add_executable(ssttest tests/ssttest.c)

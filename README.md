@@ -90,6 +90,7 @@ That makes `arq_pce_libretro.so`. Add `-DARQ_PCE_APP=ON` for the app, `arq_pce`,
 
     ./build/pcerun --frames 600 --ppm 599:frame.ppm game.pce   # runs a game with no window
     ./build/pcerun --cd game.cue syscard3.pce                  # a disc (--cd-log lists the drive's commands)
+    ./build/pcetrace --cd game.cue --trace last.txt syscard3.pce # what a disc's program did last, if it stops
     ./build/cdtest                                             # the CD-ROM² unit, with a disc made up for it
     ./build/psgtest                                            # the sound generator
     ./build/chiptest                                           # interrupts, card banks, the SuperGrafx

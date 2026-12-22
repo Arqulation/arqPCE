@@ -162,6 +162,11 @@ void pceStore(struct Pce* p, struct HuC6280* c, unsigned n, uint8_t value);
 void pceMap(struct Pce* p);
 
 void pceCpuRun(struct Pce* p);
+#ifdef PCE_TRACE
+// The test's own (tests/trace.c)
+void pceTrace(struct Pce* p);
+void traceIo(const struct Pce* p, uint32_t address, uint8_t value, bool write);
+#endif
 void pceCpuReset(struct Pce* p);
 void pceCpuRebase(struct Pce* p, int32_t by);
 void pceCpuLoaded(struct Pce* p);

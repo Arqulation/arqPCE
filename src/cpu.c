@@ -6,13 +6,24 @@
 
 #include "pce.h"
 
+// The tests' tracing build looks at every instruction before it runs, and at what it reads and writes of the chips
+#ifdef PCE_TRACE
+#define TRACE(p) pceTrace(p)
+#define TRACE_IO(p, bank, a, v, write) traceIo(p, (uint32_t) (bank) << 13 | (a), v, write)
+#else
+#define TRACE(p) ((void) 0)
+#define TRACE_IO(p, bank, a, v, write) ((void) 0)
+#endif
+
 static inline uint8_t busRead(struct Pce* p, struct HuC6280* c, uint8_t bank, uint16_t a) {
 	const uint8_t* const page = p->read[bank];
 	if (__builtin_expect(page != NULL, 1)) {
 		return page[a];
 	}
 	p->loop.busy = true;
-	return pceIoRead(p, c, (uint32_t) bank << 13 | a);
+	uint8_t const v = pceIoRead(p, c, (uint32_t) bank << 13 | a);
+	TRACE_IO(p, bank, a, v, false);
+	return v;
 }
 
 static inline void busWrite(struct Pce* p, struct HuC6280* c, uint8_t bank, uint16_t a, uint8_t v) {
@@ -22,6 +33,7 @@ static inline void busWrite(struct Pce* p, struct HuC6280* c, uint8_t bank, uint
 		page[a] = v;
 	} else {
 		pceIoWrite(p, c, (uint32_t) bank << 13 | a, v);
+		TRACE_IO(p, bank, a, v, true);
 	}
 }
 
@@ -64,12 +76,14 @@ static void psg(struct Pce* p, int32_t now, unsigned r, uint8_t v) {
 
 static __attribute__((noinline)) void runExact(struct Pce* p, struct HuC6280* c) {
 	while (c->clock < p->limit) {
+		TRACE(p);
 		cpuStep(p, c);
 	}
 }
 
 static __attribute__((noinline)) void runFast(struct Pce* p, struct HuC6280* c) {
 	while (c->clock < p->limit) {
+		TRACE(p);
 		fastStep(p, c);
 	}
 }

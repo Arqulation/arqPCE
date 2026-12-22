@@ -19,9 +19,14 @@
 //   --states         saves and loads the state every frame, which must change nothing
 //   --overscan       everything a television shows
 //   --time           how long it took
+//   --moves          how much happens in the second half: changed pictures, different pictures, sound, commands
+//   --trace FILE     what the program did last (pcetrace only: the same runner built to watch it)
 
 #include "image.h"
 #include "pce.h"
+#ifdef PCE_TRACE
+#include "trace.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -85,9 +90,20 @@ static uint16_t keysOf(const char* s) {
 	return keys;
 }
 
-static unsigned nowFrame;
+static unsigned nowFrame, commands, lastCommand;
+static bool cdLog;
 
 static void logCommand(const struct CdState* s, bool failed) {
+	if (!failed) {
+		commands++;
+		lastCommand = nowFrame;
+#ifdef PCE_TRACE
+		traceCommand();
+#endif
+	}
+	if (!cdLog) {
+		return;
+	}
 	if (failed) {
 		fprintf(stderr, "%6u   failed: %02X\n", nowFrame, s->sense);
 		return;
@@ -108,7 +124,8 @@ int main(int argc, char** argv) {
 	const char* wav = NULL;
 	const char* cd = NULL;
 	enum PceCdMemory card = PCE_CD_ARCADE;
-	bool quick = false, cdLog = false;
+	bool quick = false, moves = false;
+	const char* tracePath = NULL;
 	struct Hold holds[256];
 	unsigned holdCount = 0;
 	struct { unsigned frame; const char* path; } shots[64];
@@ -156,6 +173,10 @@ int main(int argc, char** argv) {
 			overscan = true;
 		} else if (!strcmp(a, "--time")) {
 			timed = true;
+		} else if (!strcmp(a, "--moves")) {
+			moves = true;
+		} else if (!strcmp(a, "--trace")) {
+			tracePath = v, i++;
 		} else {
 			path = a;
 		}
@@ -183,7 +204,7 @@ int main(int argc, char** argv) {
 			return 2;
 		}
 		p->cd->quick = quick;
-		p->cd->log = cdLog ? logCommand : NULL;
+		p->cd->log = logCommand;
 	}
 	p->mode = mode;
 	p->overscan = overscan;
@@ -196,6 +217,8 @@ int main(int argc, char** argv) {
 	}
 	uint8_t* const state = malloc(pceStateSize(p));
 	uint64_t h = UINT64_C(0xCBF29CE484222325);
+	uint64_t seen[256], lastPicture = 0;
+	unsigned different = 0, changed = 0, heard = 0, early = 0;
 	struct timespec t0, t1;
 	clock_gettime(CLOCK_MONOTONIC, &t0);
 	for (unsigned n = 0; n < frames; n++) {
@@ -218,7 +241,33 @@ int main(int argc, char** argv) {
 				return 1;
 			}
 		}
+#ifdef PCE_TRACE
+		traceFrame(n, frames);
+#endif
 		pceRunFrame(p);
+		if (moves && n >= frames / 2) {
+			uint64_t f = UINT64_C(0xCBF29CE484222325);
+			for (unsigned y = 0; y < p->height; y++) {
+				f = mix(f, p->picture + y * p->pitch, p->width * 4);
+			}
+			changed += n > frames / 2 && f != lastPicture;
+			lastPicture = f;
+			unsigned i = 0;
+			while (i < different && seen[i] != f) {
+				i++;
+			}
+			if (i == different && different < 256) {
+				seen[different++] = f;
+			}
+			int low = 32767, high = -32768;
+			for (unsigned k = 0; k < 2 * p->soundFrames; k++) {
+				low = p->sound[k] < low ? p->sound[k] : low;
+				high = p->sound[k] > high ? p->sound[k] : high;
+			}
+			heard += high - low > 64;
+		} else {
+			early = commands;
+		}
 		if (hash) {
 			uint64_t f = UINT64_C(0xCBF29CE484222325);
 			if (memory) {
@@ -266,6 +315,22 @@ int main(int argc, char** argv) {
 	if (timed) {
 		double const s = (double) (t1.tv_sec - t0.tv_sec) + (double) (t1.tv_nsec - t0.tv_nsec) * 1e-9;
 		printf("%.0f frames a second\n", frames / s);
+	}
+	if (moves) {
+		printf("moves: %u frames, %u changed, %u different, %u with sound, %u commands; %u in all, the last in frame %u\n",
+			frames - frames / 2, changed, different, heard, commands - early, commands, lastCommand);
+	}
+	if (tracePath) {
+#ifdef PCE_TRACE
+		printf("card's memory: %s\n", traceRefused() < 0 ? "not asked" : traceRefused() ? "refused" : "there");
+		FILE* const f = fopen(tracePath, "w");
+		if (f) {
+			traceWrite(p, f);
+			fclose(f);
+		}
+#else
+		fprintf(stderr, "pcerun: --trace is pcetrace's\n");
+#endif
 	}
 	free(state);
 	pceUnload(p);
