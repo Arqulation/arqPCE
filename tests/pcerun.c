@@ -11,6 +11,7 @@
 //   --ppm F:FILE     frame F's picture
 //   --wav FILE       the sound
 //   --hash           a hash of every frame's picture and sound, and one of the lot
+//   --memory         hash the processor, its memory and the display's instead: what a program works with
 //   --states         saves and loads the state every frame, which must change nothing
 //   --overscan       everything a television shows
 //   --time           how long it took
@@ -83,7 +84,7 @@ int main(int argc, char** argv) {
 	unsigned frames = 600;
 	enum PceModel model = PCE_PC_ENGINE;
 	enum PceMode mode = PCE_EXACT;
-	bool hash = false, states = false, timed = false, overscan = false, every = false;
+	bool hash = false, states = false, timed = false, overscan = false, every = false, memory = false;
 	const char* path = NULL;
 	const char* wav = NULL;
 	struct Hold holds[256];
@@ -117,6 +118,8 @@ int main(int argc, char** argv) {
 			hash = true;
 		} else if (!strcmp(a, "--hashes")) {
 			hash = every = true;
+		} else if (!strcmp(a, "--memory")) {
+			hash = memory = true;
 		} else if (!strcmp(a, "--states")) {
 			states = true;
 		} else if (!strcmp(a, "--overscan")) {
@@ -156,7 +159,9 @@ int main(int argc, char** argv) {
 		if (states) {
 			// A machine that just had the state put back must go on the same
 			pceSave(p, state);
+			bool const centred = p->s.psg.centred; // a setting, which a state leaves alone
 			memset(&p->s, 0xA5, sizeof p->s);
+			p->s.psg.centred = centred;
 			if (!pceLoadState(p, state, pceStateSize())) {
 				fprintf(stderr, "pcerun: a state was refused\n");
 				return 1;
@@ -165,7 +170,14 @@ int main(int argc, char** argv) {
 		pceRunFrame(p);
 		if (hash) {
 			uint64_t f = UINT64_C(0xCBF29CE484222325);
-			for (unsigned y = 0; y < p->height; y++) {
+			if (memory) {
+				f = mix(f, &p->s.cpu, sizeof p->s.cpu);
+				f = mix(f, p->s.ram, sizeof p->s.ram);
+				f = mix(f, p->s.colours, sizeof p->s.colours);
+				f = mix(f, p->s.vdc[0].vram, sizeof p->s.vdc[0].vram);
+				f = mix(f, p->s.vdc[1].vram, sizeof p->s.vdc[1].vram);
+			}
+			for (unsigned y = 0; y < p->height && !memory; y++) {
 				f = mix(f, p->picture + y * p->pitch, p->width * 4);
 			}
 			f = mix(f, p->sound, p->soundFrames * 4);

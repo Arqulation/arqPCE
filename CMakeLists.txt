@@ -91,3 +91,8 @@ endif()
 add_executable(coretest tests/coretest.c)
 target_include_directories(coretest PRIVATE arqulators/libretro)
 target_link_libraries(coretest ZLIB::ZLIB dl)
+
+# The tests that need no files of anyone else's: ctest --test-dir build
+enable_testing()
+add_test(NAME psg COMMAND psgtest)
+add_test(NAME pads COMMAND padtest)

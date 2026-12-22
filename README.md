@@ -1,0 +1,89 @@
+# arqPCE
+
+A libretro core, with its own standalone app, for NEC's PC Engine, TurboGrafx-16 and SuperGrafx, for ARM and
+x86 handhelds. It plays HuCards. CD-ROM games aren't supported yet.
+
+It's written from Hudson's manuals for the chips and from measurements on consoles, not from another
+emulator's code.
+
+## Status
+
+Early: version 0.1, not released.
+
+| Part | State | Checked | Not checked |
+| --- | --- | --- | --- |
+| HuC6280 processor | Done | SingleStepTests: 640,000 tests of every opcode give the same registers, memory, length and order of cycles, but for the differences in docs/OPEN.md | Interrupts and the timer against a console |
+| HuC6270 display | Done | 29 free programs compared with Beetle's picture at one moment each. 17 are the same dot for dot. 4 show other timing figures, 5 show memory and colours they never set, 2 place their enemies at random, and 1 reads past the display's memory (docs/OPEN.md). When a write to the scroll registers still counts for the next line agrees with John Brandwood's measurements at all three dot clocks. | How long its copies and the processor's writes take, against a console |
+| HuC6260 colours | Done | As above | The exact shades |
+| Sound | Done | Pitch, level, balance, direct output, noise rate and pitch bend against the manual (`psgtest`) | Against a recording. What the noise sounds like is a guess. |
+| Controllers | Two-button and six-button pads, multitap, mouse | Read as programs read them (`padtest`) | With games |
+| SuperGrafx | Done | Three free programs | The windows and the two other priority settings |
+| HuCard sizes and mappings | Up to 2.5 MiB | Up to 128 KiB, and one 2 MiB card | Other sizes. TurboGrafx-16 dumps with their bits reversed |
+| Save states | Done | Saving and loading every frame changes nothing. 1,350 states with bytes changed at random ran without a memory error. | |
+| Exact, Balanced and Fast | Done | Balanced leaves everything a program can read the same as Exact, over 800 frames of all 29. Fast runs them all. | How much faster on a handheld |
+| CD-ROM², PC-FX | Not started | | |
+
+**No commercial games and no real devices have been tested.** 64-bit and 32-bit ARM builds give the same
+picture and sound as x86-64 for every program tried, under QEMU.
+
+## Legal
+
+- **Your own games.** arqPCE comes with no games and doesn't download any. Play only games you own, dumped
+  from your own cards or bought legally. arqPCE doesn't support or promote piracy.
+- **Independent.** arqPCE is not affiliated with or endorsed by NEC, Hudson Soft or Konami. Their systems'
+  names are their owners' trademarks.
+
+## What it opens
+
+`.pce` for the PC Engine and TurboGrafx-16, `.sgx` for the SuperGrafx, and either inside a `.zip` or `.7z`.
+No BIOS is needed.
+
+## Options
+
+- **System**: Mode and Console. Exact does everything when the console does. Balanced draws the picture a
+  line at a time. Fast also counts the processor's time an instruction at a time, and leaves out its waits
+  for the display. States load in any of them. Some American games run only with Console set to TurboGrafx-16.
+- **Video**: Crop Borders.
+- **Audio**: Sound Chip, the first consoles' HuC6280 or the later HuC6280A.
+- **Input**: Multitap and Mouse Speed. Each player's controller is picked in the frontend: a two-button pad, a
+  six-button pad or a mouse.
+
+## Controls
+
+| Pad | RetroPad |
+| --- | --- |
+| D-pad | D-pad |
+| I, II | A, B |
+| III, IV, V, VI | Y, X, L, R |
+| Select, Run | Select, Start |
+
+## Building
+
+    git submodule update --init
+    cmake -S . -B build
+    cmake --build build
+
+That makes `arq_pce_libretro.so`. Add `-DARQ_PCE_APP=ON` for the app, `arq_pce`, which needs SDL2.
+
+## Tests
+
+    ./build/pcerun --frames 600 --ppm 599:frame.ppm game.pce   # runs a game with no window
+    ./build/psgtest                                            # the sound generator
+    ./build/padtest                                            # the controllers
+    ./build/ssttest <SingleStepTests>/v1                       # the processor
+    ./build/coretest build/arq_pce_libretro.so game.pce        # the libretro core and its states
+    ./build/statefuzz game.pce                                 # spoilt states
+
+## Credits
+
+- Hudson Soft, whose manuals describe the HuC6280, its sound generator, the HuC6270 and the HuC6260.
+- Charles MacDonald, whose notes on the TurboGrafx-16 and the SuperGrafx fill in what the manuals leave out.
+- srg320, whose logic analyser captures show when the chips do what.
+- John Brandwood, whose test programs and measurements set the timing of a line.
+- Paul Clifford and Emanuel Schleussinger, for their notes on the sound and the display.
+- SingleStepTests, for the processor's tests, and Beetle PCE and Mednafen, to compare pictures with.
+- [Arqulators](https://github.com/Arqulation/Arqulators): the libretro pieces and the app.
+
+## Licence
+
+GPL-2.0-or-later. See LICENSE.

@@ -25,10 +25,12 @@ Tests, run from outside this repository and never committed to it:
 | John Brandwood's `rom-bare-*test` programs, in pce-devel/huc | Boost 1.0 | Hardware timing tests: scroll latches, DMA, VRAM access, block transfers |
 | regis galland's PCEngine_TestRoms | None stated | Scroll latches, map sizes, sprites |
 | Peter Lemon's PCE programs | None stated | A first picture, a first sample |
-| HuC's own example programs, HuDK's (MIT), Artemio's 240p suite (GPL-2.0) | As listed | Homebrew that uses most of the machine |
+| HuC's and HuCC's example programs, and small tests by other authors | Theirs; none is kept here | Homebrew that uses most of the machine |
 | Beetle PCE and Beetle SuperGrafx (Mednafen, GPL-2.0) | GPL-2.0 | Run beside arqPCE to compare pictures |
 
 ## Milestones
+
+1 to 6 are done, as far as the README's Status table says they are checked. 7 comes next.
 
 1. **Skeleton**: this plan, CMake, the core's files laid out like the other arq emulators', a headless
    runner. Test: it builds.
