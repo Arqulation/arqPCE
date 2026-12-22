@@ -189,10 +189,16 @@ int main(int argc, char** argv) {
 					order = true;
 				}
 			}
+			// Block transfers from the chip's own registers: nothing is read, and the files' emulator reads
+			if (order && bus.count > 14 && bus.cycles[14].kind == '-' && cycles > 14 && (rd32(q + 4 * 14) & 1) &&
+				(rd32(q + 4 * 14) >> 3 & 0x1FFFFF) - 0x1FE7FF < 0x1002 && (op & 0x0F) == 3) {
+				order = bad = false;
+				kn++;
+			}
 			unsigned const may = known(op, &before, &after, c.p, c.a, cycles);
 			if (may == 4 && bad) {
 				uint8_t operand = 0;
-				for (unsigned i = 0; i < bus.count && i < MAX_CYCLES; i++) {
+				for (unsigned i = 0; i + 1 < bus.count && i < MAX_CYCLES; i++) {
 					if (bus.cycles[i].kind == 'r') {
 						operand = bus.cycles[i].value;
 					}

@@ -289,7 +289,7 @@ static inline uint8_t HUC6280_NAME(Adc)(HUC6280_BUS* m, struct HuC6280* c, uint8
 	return sum;
 }
 
-static inline void HUC6280_NAME(Sbc)(HUC6280_BUS* m, struct HuC6280* c, uint8_t v) {
+static inline void HUC6280_NAME(Sbc)(HUC6280_BUS* m, struct HuC6280* c, uint8_t v, bool t) {
 	unsigned const borrow = !(c->p & HUC6280_C);
 	unsigned const diff = c->a - v - borrow;
 	uint8_t const a = c->a;
@@ -308,7 +308,11 @@ static inline void HUC6280_NAME(Sbc)(HUC6280_BUS* m, struct HuC6280* c, uint8_t 
 	if (lo < 0) {
 		result -= 6;
 	}
-	IDLE(1);
+	if (t) {
+		IDLE(1);
+	} else {
+		RD(c->pc);
+	}
 	c->a = (uint8_t) result;
 	SETNZ(c->a);
 }
@@ -469,7 +473,7 @@ static __attribute__((noinline)) void HUC6280_NAME(Block)(HUC6280_BUS* m, struct
 	} else { \
 		c->a = HUC6280_NAME(Adc)(m, c, c->a, v, false); \
 	} } while (0)
-#define OP_SBC HUC6280_NAME(Sbc)(m, c, RD(ea))
+#define OP_SBC HUC6280_NAME(Sbc)(m, c, RD(ea), t)
 #define OP_CMP HUC6280_NAME(Cmp)(c, c->a, RD(ea))
 #define OP_LDA (c->a = RD(ea), SETNZ(c->a))
 #define OP_STA WR(ea, c->a)
