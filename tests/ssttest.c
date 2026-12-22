@@ -2,6 +2,9 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
+// Built with -DWHOLE it tests the variant that counts an instruction's cycles all at once, which can't be
+// held to an order of cycles.
+//
 // ssttest <folder> [opcode]: the HuC6280 against SingleStepTests' huc6280 files (v1/00.json.bin and on),
 // which hold random states for every opcode with the registers, memory and bus cycles Mesen gives for
 // them. They compare emulators and aren't evidence of what the chip does: where a manual or a
@@ -58,10 +61,13 @@ static void busWrite(struct Bus* m, struct HuC6280* c, uint32_t a, uint8_t v) {
 	m->ram[a] = v;
 }
 
+#ifdef WHOLE
+#define HUC6280_WHOLE
+#endif
 #define HUC6280_NAME(x) test##x
 #define HUC6280_BUS struct Bus
-#define HUC6280_RD(m, c, a) busRead(m, c, a)
-#define HUC6280_WR(m, c, a, v) busWrite(m, c, a, v)
+#define HUC6280_RD(m, c, b, a) busRead(m, c, (uint32_t) (b) << 13 | (a))
+#define HUC6280_WR(m, c, b, a, v) busWrite(m, c, (uint32_t) (b) << 13 | (a), v)
 #define HUC6280_ST(m, c, n, v) ((void) (m), (void) (n), (void) (v))
 #include "cpu/huc6280.inc"
 
@@ -158,9 +164,9 @@ int main(int argc, char** argv) {
 			bus.last = 0;
 			testStep(&bus, &c);
 			// CSL's last cycle is a slow one, which is one cycle too
-			if (op == 0x54) {
-				c.clock -= 9;
-			}
+#ifndef WHOLE
+			c.clock -= op == 0x54 ? 9 : 0;
+#endif
 			idleTo(&bus, c.clock + 3);
 			char why[256] = "";
 			// ST0 to ST2 and the speed instructions change what the harness can't see
@@ -179,12 +185,19 @@ int main(int argc, char** argv) {
 					bad = true;
 				}
 			}
+#ifdef WHOLE
+			bool const length = (uint32_t) c.clock != 3 * cycles;
+#else
 			bool const length = bus.count != cycles;
+#endif
 			bool order = false;
 			for (uint32_t i = 0; i < recorded && i < bus.count && i < 500 && !length; i++) {
 				uint32_t const e = rd32(q + 4 * i);
 				char const kind = e & 1 ? 'r' : e & 2 ? 'w' : '-';
 				uint32_t const a = e >> 3 & 0x1FFFFF;
+#ifdef WHOLE
+				break;
+#endif
 				if (kind != bus.cycles[i].kind || (kind != '-' && a != bus.cycles[i].address)) {
 					order = true;
 				}

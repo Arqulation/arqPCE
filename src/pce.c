@@ -45,13 +45,14 @@ static void run(struct Pce* p, int32_t now) {
 	updateIrq(p);
 }
 
-static void setLimit(struct Pce* p) {
+void pceSetLimit(struct Pce* p) {
 	const struct PceState* const s = &p->s;
 	int32_t limit = s->lineAt + PCE_LINE;
 	limit = s->vdc[0].next < limit ? s->vdc[0].next : limit;
 	if (second(p) && s->vdc[1].next < limit) {
 		limit = s->vdc[1].next;
 	}
+	limit = s->cpu.timerAt < limit ? s->cpu.timerAt : limit;
 	p->limit = s->frameDone ? INT32_MIN : limit;
 }
 
@@ -89,16 +90,21 @@ void pceCatchUp(struct Pce* p, int32_t now) {
 		videoStartLine(p);
 	}
 	run(p, now);
-	setLimit(p);
+	pceSetLimit(p);
 }
 
 // --- The bus ---
 
 void pceStore(struct Pce* p, struct HuC6280* c, unsigned n, uint8_t value) {
+	struct Vdc* const v = &p->s.vdc[second(p) && p->s.storeSecond];
 	c->clock += c->cycle;
+	p->loop.busy = true;
+	if (vdcQuickWrite(v, n ? n + 1 : 0, value)) {
+		return;
+	}
 	pceCatchUp(p, c->clock);
-	vdcWrite(&p->s.vdc[second(p) && p->s.storeSecond], &c->clock, n ? n + 1 : 0, value);
-	setLimit(p);
+	vdcWrite(v, &c->clock, n ? n + 1 : 0, value);
+	pceSetLimit(p);
 }
 
 // The displays' addresses. On a SuperGrafx: the first display, the HuC6202, the second and nothing, eight
@@ -133,7 +139,7 @@ static uint8_t displayRead(struct Pce* p, struct HuC6280* c, uint32_t a) {
 	}
 	uint8_t const v = vdcRead(&s->vdc[n], &c->clock, a & 3);
 	updateIrq(p);
-	setLimit(p);
+	pceSetLimit(p);
 	return v;
 }
 
@@ -175,7 +181,7 @@ static void displayWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t v
 		}
 	}
 	vdcWrite(&s->vdc[n], &c->clock, a & 3, value);
-	setLimit(p);
+	pceSetLimit(p);
 }
 
 uint8_t pceIoRead(struct Pce* p, struct HuC6280* c, uint32_t a) {
@@ -217,6 +223,9 @@ void pceIoWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t value) {
 	switch (a >> 10 & 7) {
 	case 0:
 		c->clock += c->cycle;
+		if ((!second(p) || !(a & 0x18)) && vdcQuickWrite(&p->s.vdc[0], a & 3, value)) {
+			break;
+		}
 		pceCatchUp(p, c->clock);
 		displayWrite(p, c, a, value);
 		break;
@@ -224,7 +233,7 @@ void pceIoWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t value) {
 		c->clock += c->cycle;
 		pceCatchUp(p, c->clock);
 		videoWrite(p, c->clock, a & 7, value);
-		setLimit(p);
+		pceSetLimit(p);
 		break;
 	case 6:
 		if ((a & 0xF) == 7 && (value & 0x80)) {
@@ -367,7 +376,8 @@ void pceRunFrame(struct Pce* p) {
 	struct PceState* const s = &p->s;
 	s->frameDone = false;
 	p->soundFrames = 0;
-	setLimit(p);
+	s->vdc[0].pace = s->vdc[1].pace = (uint8_t) p->mode;
+	pceSetLimit(p);
 	while (!s->frameDone) {
 		pceCpuRun(p);
 		// A block transfer can leave the processor frames ahead: the lines wait there for the next ones

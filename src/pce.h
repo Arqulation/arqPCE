@@ -118,6 +118,15 @@ struct Pce {
 	uint32_t dots[263][PCE_LINE / 2 + 4];
 	uint32_t scaled[PCE_MAX_HEIGHT * PCE_MAX_WIDTH];
 	int32_t limit; // the processor runs until then
+	// The last loop taken: where to, how the processor was, when, and whether anything but plain memory
+	// was read, or any was written, since
+	struct PceLoop {
+		uint32_t registers;
+		int32_t at;
+		uint16_t pc;
+		uint8_t s;
+		bool busy;
+	} loop;
 };
 
 // The game is copied. False if it isn't one.
@@ -137,6 +146,8 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size);
 
 // Brings everything but the processor up to its clock
 void pceCatchUp(struct Pce* p, int32_t now);
+// How far the processor may run before something else happens
+void pceSetLimit(struct Pce* p);
 uint8_t pceIoRead(struct Pce* p, struct HuC6280* c, uint32_t address);
 void pceIoWrite(struct Pce* p, struct HuC6280* c, uint32_t address, uint8_t value);
 void pceStore(struct Pce* p, struct HuC6280* c, unsigned n, uint8_t value);

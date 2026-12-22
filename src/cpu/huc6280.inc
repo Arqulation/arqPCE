@@ -5,18 +5,24 @@
 // The HuC6280, one bus cycle at a time. Included by each machine after it defines:
 //   HUC6280_NAME(x)         a prefix for the functions made here (e.g. pceCpu##x)
 //   HUC6280_BUS             the type passed through to the bus (the machine)
-//   HUC6280_RD(m, c, a)     a read at the physical address a (21 bits), giving the byte
-//   HUC6280_WR(m, c, a, v)  a write there
+//   HUC6280_RD(m, c, b, a)  a read at a (13 bits) in the 8 KiB bank b (8 bits), giving the byte: the chip's
+//                           21-bit address is b << 13 | a
+//   HUC6280_WR(m, c, b, a, v)  a write there
 // and, when it wants them:
-//   HUC6280_ST(m, c, n, v)  ST0, ST1 or ST2 writing v (else a write to $1FE000, $1FE002 or $1FE003)
+//   HUC6280_ST(m, c, n, v)  ST0, ST1 or ST2 writing v (else a write to $0000, $0002 or $0003 in bank $FF)
 //   HUC6280_IN(m, c)        the input port ($1000; else FF)
 //   HUC6280_OUT(m, c, b, v) the output port written, which held b
+//   HUC6280_LOOP(m, c)      a branch or a jump was taken back to c->pc, where an idle loop may be skipped
 //   HUC6280_PSG(m, c, r, v) the sound generator's register r written
+//
+// and, to run faster at the cost of when things happen within an instruction:
+//   HUC6280_WHOLE           an instruction's cycles are all counted as it starts, not one by one
 //
 // c->clock already counts the cycle an access is in when the bus is called. A bus that holds the chip
 // (the HuC6270's extra cycle and its waits) adds ticks to c->clock itself.
 //
-// It gets HUC6280_NAME(Step), which runs one instruction or takes one interrupt; Reset; Line, to pull or
+// It gets HUC6280_NAME(Step), which runs one instruction or takes one interrupt (the machine runs none past
+// c->timerAt without calling HUC6280_NAME(Timer) first); Reset; Line, to pull or
 // let go an interrupt line; HardwareRead and HardwareWrite, which the bus calls for physical addresses
 // 1FE800 to 1FF7FF, the registers on the chip; Rebase; and Loaded, for after a save state is put back.
 //
@@ -34,6 +40,9 @@
 #ifndef HUC6280_OUT
 #define HUC6280_OUT(m, c, b, v) ((void) 0)
 #endif
+#ifndef HUC6280_LOOP
+#define HUC6280_LOOP(m, c) ((void) 0)
+#endif
 #ifndef HUC6280_PSG
 #define HUC6280_PSG(m, c, r, v) ((void) 0)
 #endif
@@ -41,24 +50,29 @@
 // The timer's prescaler: 1024 of the clock divided by three
 #define HUC6280_TIMER_STEP (3 * 1024)
 
-static inline uint32_t HUC6280_NAME(Physical)(const struct HuC6280* c, uint16_t a) {
-	return (uint32_t) c->mpr[a >> 13] << 13 | (a & 0x1FFF);
-}
+// CYCLE counts n cycles as they pass, and MORE the ones that not every run of an instruction takes
+#ifdef HUC6280_WHOLE
+#define CYCLE(n) ((void) 0)
+#define MORE(n) (c->clock += (n) * c->cycle)
+#else
+#define CYCLE(n) (c->clock += (n) * c->cycle)
+#define MORE(n) ((void) 0)
+#endif
 
 // One bus cycle each
 static inline uint8_t HUC6280_NAME(Rd)(HUC6280_BUS* m, struct HuC6280* c, uint16_t a) {
-	c->clock += c->cycle;
-	return HUC6280_RD(m, c, HUC6280_NAME(Physical)(c, a));
+	CYCLE(1);
+	return HUC6280_RD(m, c, c->mpr[a >> 13], a & 0x1FFF);
 }
 
 static inline void HUC6280_NAME(Wr)(HUC6280_BUS* m, struct HuC6280* c, uint16_t a, uint8_t v) {
-	c->clock += c->cycle;
-	HUC6280_WR(m, c, HUC6280_NAME(Physical)(c, a), v);
+	CYCLE(1);
+	HUC6280_WR(m, c, c->mpr[a >> 13], a & 0x1FFF, v);
 }
 
 #define RD(a) HUC6280_NAME(Rd)(m, c, (uint16_t) (a))
 #define WR(a, v) HUC6280_NAME(Wr)(m, c, (uint16_t) (a), (uint8_t) (v))
-#define IDLE(n) (c->clock += (n) * c->cycle)
+#define IDLE(n) CYCLE(n)
 #define ZERO(a) (0x2000 | (uint8_t) (a))
 #define STACK (0x2100 | c->s)
 
@@ -84,7 +98,7 @@ static inline __attribute__((unused)) void HUC6280_NAME(Line)(struct HuC6280* c,
 }
 
 // The timer's count runs out: the request is raised and the count starts again
-static __attribute__((noinline)) void HUC6280_NAME(Timer)(struct HuC6280* c) {
+static __attribute__((noinline, unused)) void HUC6280_NAME(Timer)(struct HuC6280* c) {
 	while (c->clock >= c->timerAt) {
 		HUC6280_NAME(Line)(c, HUC6280_TIMER, true, c->timerAt);
 		c->timerAt += (c->timerReload + 1) * HUC6280_TIMER_STEP;
@@ -225,6 +239,7 @@ static __attribute__((unused)) void HUC6280_NAME(Reset)(HUC6280_BUS* m, struct H
 // --- Instructions ---
 
 static __attribute__((noinline)) void HUC6280_NAME(Interrupt)(HUC6280_BUS* m, struct HuC6280* c, uint16_t vector) {
+	MORE(8);
 	RD(c->pc);
 	RD(c->pc);
 	PUSH(c->pc >> 8);
@@ -282,6 +297,7 @@ static inline uint8_t HUC6280_NAME(Adc)(HUC6280_BUS* m, struct HuC6280* c, uint8
 		hi += 6;
 	}
 	SETC(hi > 15);
+	MORE(1);
 	uint8_t const sum = (uint8_t) (hi << 4 | (lo & 15));
 	if (memory) {
 		IDLE(1);
@@ -311,6 +327,7 @@ static inline void HUC6280_NAME(Sbc)(HUC6280_BUS* m, struct HuC6280* c, uint8_t 
 	if (lo < 0) {
 		result -= 6;
 	}
+	MORE(1);
 	if (t) {
 		IDLE(1);
 	} else {
@@ -388,15 +405,18 @@ static inline void HUC6280_NAME(Bit)(struct HuC6280* c, uint8_t mask, uint8_t v)
 static inline void HUC6280_NAME(Branch)(HUC6280_BUS* m, struct HuC6280* c, bool taken) {
 	int8_t const offset = (int8_t) RD(c->pc++);
 	if (taken) {
+		MORE(2);
 		RD(c->pc);
 		IDLE(1);
 		c->pc = (uint16_t) (c->pc + offset);
+		if (offset < 0) {
+			HUC6280_LOOP(m, c);
+		}
 	}
 }
 
-// Block transfers. A, X and Y are saved on the stack while they count. How each pair of addresses moves:
-// up, down, not at all, or up then back down in turns.
-enum { HUC6280_UP, HUC6280_DOWN, HUC6280_FIXED, HUC6280_TURNS };
+// Block transfers. A, X and Y are saved on the stack while they count. How each address
+// moves is one of huc6280.h's HUC6280_UP and on.
 
 static __attribute__((noinline)) void HUC6280_NAME(Block)(HUC6280_BUS* m, struct HuC6280* c, unsigned from, unsigned to) {
 	RD(c->pc);
@@ -413,10 +433,11 @@ static __attribute__((noinline)) void HUC6280_NAME(Block)(HUC6280_BUS* m, struct
 	IDLE(1);
 	unsigned turn = 0;
 	do {
+		MORE(6);
 		IDLE(1);
-		uint32_t const a = HUC6280_NAME(Physical)(c, source);
+		uint16_t const within = source & 0x1FFF;
 		uint8_t v;
-		if (a >= 0x1FE800 && a < 0x1FF800) {
+		if (c->mpr[source >> 13] == 0xFF && within >= 0x800 && within < 0x1800) {
 			// The chip's own registers read as 0 here, and their buffer isn't changed
 			IDLE(1);
 			v = 0;
@@ -453,6 +474,7 @@ static __attribute__((noinline)) void HUC6280_NAME(Block)(HUC6280_BUS* m, struct
 #define LOGIC(op) do { \
 	uint8_t const v = RD(ea); \
 	if (t) { \
+		MORE(3); \
 		uint16_t const at = ZERO(c->x); \
 		uint8_t const r = RD(at) op v; \
 		IDLE(1); \
@@ -468,6 +490,7 @@ static __attribute__((noinline)) void HUC6280_NAME(Block)(HUC6280_BUS* m, struct
 #define OP_ADC do { \
 	uint8_t const v = RD(ea); \
 	if (t) { \
+		MORE(3); \
 		uint16_t const at = ZERO(c->x); \
 		uint8_t const a = RD(at); \
 		IDLE(1); \
@@ -521,28 +544,50 @@ static inline uint8_t HUC6280_NAME(BranchBit)(HUC6280_BUS* m, struct HuC6280* c)
 static inline void HUC6280_NAME(Far)(HUC6280_BUS* m, struct HuC6280* c, bool taken) {
 	int8_t const offset = (int8_t) RD(c->pc++);
 	if (taken) {
+		MORE(2);
 		IDLE(2);
 		c->pc = (uint16_t) (c->pc + offset);
+		if (offset < 0) {
+			HUC6280_LOOP(m, c);
+		}
 	}
 }
 
 // ST0, ST1 and ST2 go straight to the HuC6270, whatever is mapped
 static inline void HUC6280_NAME(Store)(HUC6280_BUS* m, struct HuC6280* c, unsigned n) {
 	uint8_t const v = RD(c->pc++);
-	IDLE(1);
-	c->clock += c->cycle;
+	IDLE(2);
 #ifdef HUC6280_ST
 	HUC6280_ST(m, c, n, v);
 #else
-	HUC6280_WR(m, c, 0x1FE000 + (n ? n + 1 : 0), v);
+	HUC6280_WR(m, c, 0xFF, n ? n + 1 : 0, v);
 #endif
 }
 
+#ifdef HUC6280_WHOLE
+// Each instruction's cycles, with a branch not taken and a block transfer of nothing
+static const uint8_t HUC6280_NAME(Lengths)[256] = {
+	8, 7, 3, 4, 6, 4, 6, 7, 3, 2, 2, 2, 7, 5, 7, 6,
+	2, 7, 7, 4, 6, 4, 6, 7, 2, 5, 2, 2, 7, 5, 7, 6,
+	7, 7, 3, 4, 4, 4, 6, 7, 4, 2, 2, 2, 5, 5, 7, 6,
+	2, 7, 7, 2, 4, 4, 6, 7, 2, 5, 2, 2, 5, 5, 7, 6,
+	7, 7, 3, 4, 8, 4, 6, 7, 3, 2, 2, 2, 4, 5, 7, 6,
+	2, 7, 7, 5, 3, 4, 6, 7, 2, 5, 3, 2, 2, 5, 7, 6,
+	7, 7, 2, 2, 4, 4, 6, 7, 4, 2, 2, 2, 7, 5, 7, 6,
+	2, 7, 7, 17, 4, 4, 6, 7, 2, 5, 4, 2, 7, 5, 7, 6,
+	4, 7, 2, 7, 4, 4, 4, 7, 2, 2, 2, 2, 5, 5, 5, 6,
+	2, 7, 7, 8, 4, 4, 4, 7, 2, 5, 2, 2, 5, 5, 5, 6,
+	2, 7, 2, 7, 4, 4, 4, 7, 2, 2, 2, 2, 5, 5, 5, 6,
+	2, 7, 7, 8, 4, 4, 4, 7, 2, 5, 2, 2, 5, 5, 5, 6,
+	2, 7, 2, 17, 4, 4, 6, 7, 2, 2, 2, 2, 5, 5, 7, 6,
+	2, 7, 7, 17, 3, 4, 6, 7, 2, 5, 3, 2, 2, 5, 7, 6,
+	2, 7, 2, 17, 4, 4, 6, 7, 2, 2, 2, 2, 5, 5, 7, 6,
+	2, 7, 7, 17, 2, 4, 6, 7, 2, 5, 4, 2, 2, 5, 7, 6,
+};
+#endif
+
 // Runs one instruction, or takes the interrupt that the last one's last cycle saw
-static inline void HUC6280_NAME(Step)(HUC6280_BUS* m, struct HuC6280* c) {
-	if (__builtin_expect(c->clock >= c->timerAt, 0)) {
-		HUC6280_NAME(Timer)(c);
-	}
+static inline __attribute__((always_inline)) void HUC6280_NAME(Step)(HUC6280_BUS* m, struct HuC6280* c) {
 	if (__builtin_expect(c->changed | c->nmi, 0) && HUC6280_NAME(Sample)(m, c)) {
 		return;
 	}
@@ -552,6 +597,7 @@ static inline void HUC6280_NAME(Step)(HUC6280_BUS* m, struct HuC6280* c) {
 	uint16_t ea;
 	uint8_t tmp;
 	uint8_t const opcode = RD(c->pc++);
+	MORE(HUC6280_NAME(Lengths)[opcode]);
 	switch (opcode) {
 	ALU(0x00, OP_ORA)
 	ALU(0x20, OP_AND)
@@ -651,6 +697,9 @@ static inline void HUC6280_NAME(Step)(HUC6280_BUS* m, struct HuC6280* c) {
 		int8_t const offset = (int8_t) RD(c->pc++);
 		IDLE(2);
 		c->pc = (uint16_t) (c->pc + offset);
+		if (offset < 0) {
+			HUC6280_LOOP(m, c);
+		}
 		break;
 	}
 
@@ -729,7 +778,14 @@ static inline void HUC6280_NAME(Step)(HUC6280_BUS* m, struct HuC6280* c) {
 		c->pc = (uint16_t) (c->pc + 1 + offset);
 		break;
 	}
-	case 0x4C: A_ABS; c->pc = ea; break;
+	case 0x4C:
+		A_ABS;
+		if (ea < c->pc) {
+			c->pc = ea;
+			HUC6280_LOOP(m, c);
+		}
+		c->pc = ea;
+		break;
 	case 0x6C: A_ABS; c->pc = RD(ea); c->pc |= RD(ea + 1) << 8; IDLE(1); break;
 	case 0x7C: A_ABX; c->pc = RD(ea); c->pc |= RD(ea + 1) << 8; IDLE(1); break;
 
@@ -775,6 +831,8 @@ static inline void HUC6280_NAME(Step)(HUC6280_BUS* m, struct HuC6280* c) {
 	}
 }
 
+#undef CYCLE
+#undef MORE
 #undef RD
 #undef WR
 #undef IDLE

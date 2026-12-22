@@ -20,6 +20,9 @@ enum {
 // The three interrupt lines that can be masked, by their bits in the interrupt registers ($1402, $1403)
 enum { HUC6280_IRQ2, HUC6280_IRQ1, HUC6280_TIMER, HUC6280_LINES };
 
+// How a block transfer moves an address: up, down, not at all, or up then back down in turns
+enum { HUC6280_UP, HUC6280_DOWN, HUC6280_FIXED, HUC6280_TURNS };
+
 #define HUC6280_NEVER INT32_MAX
 
 struct HuC6280 {

@@ -48,6 +48,7 @@ struct VdcCell { // 16 dots of a sprite, on one line
 
 struct Vdc {
 	uint16_t reg[20];
+	uint8_t pace;   // the mode, as it was given: 0 exact, 1 lines drawn whole, 2 and memory never waited for
 	uint8_t select; // which of them $0002 and $0003 are
 	uint8_t status;
 	uint8_t latch; // a word's low byte, until its high byte is written
@@ -118,6 +119,26 @@ void vdcSetDot(struct Vdc* v, int32_t now, uint8_t dot);
 // The processor's reads and writes, address 0 to 3. They may hold it, which moves *now on.
 uint8_t vdcRead(struct Vdc* v, int32_t* now, unsigned address);
 void vdcWrite(struct Vdc* v, int32_t* now, unsigned address, uint8_t value);
+// A write that needs nothing brought up to date, if this is one: a data word's low byte, or in the fastest
+// mode all of it. False, and nothing done, if not.
+static inline bool vdcQuickWrite(struct Vdc* v, unsigned address, uint8_t value) {
+	if (v->select != 2 || address < 2) {
+		return false;
+	}
+	if (address == 2) {
+		v->latch = value;
+		return true;
+	}
+	if (v->pace < 2 || v->satRuns || v->copyRuns) {
+		return false;
+	}
+	static const uint16_t steps[4] = { 1, 32, 64, 128 };
+	if (v->reg[0] < 0x8000) {
+		v->vram[v->reg[0]] = (uint16_t) (v->latch | value << 8);
+	}
+	v->reg[0] += steps[v->reg[5] >> 11 & 3];
+	return true;
+}
 // The dots from from to to, counted from the display's left edge, once they are fetched
 void vdcDots(const struct Vdc* v, unsigned from, unsigned to, uint16_t* out);
 // The dot of the line at which the display's left edge comes out
@@ -126,6 +147,10 @@ static inline unsigned vdcLeft(const struct Vdc* v) {
 }
 static inline bool vdcShown(const struct Vdc* v) {
 	return v->shown && !v->burst;
+}
+// Whether the line has a background and no sprites
+static inline bool vdcPlain(const struct Vdc* v) {
+	return (v->control & 0x80) && (!v->hasSprites || !(v->control & 0x40));
 }
 void vdcRebase(struct Vdc* v, int32_t by);
 void vdcLoaded(struct Vdc* v, int32_t now);

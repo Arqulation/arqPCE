@@ -60,9 +60,14 @@ static inline uint16_t fetch(const struct Vdc* v, uint16_t address) {
 // --- Drawing ---
 
 // A byte's 8 bits as 8 bytes of 0 or 1, the leftmost (bit 7) first in memory
-static inline uint64_t spread(uint8_t b) {
-	uint64_t const bits = b * UINT64_C(0x0101010101010101) & UINT64_C(0x0102040810204080);
-	return (bits + UINT64_C(0x7F7F7F7F7F7F7F7F)) >> 7 & UINT64_C(0x0101010101010101);
+static uint64_t spreads[256];
+#define spread(b) spreads[(uint8_t) (b)]
+
+static void makeSpreads(void) {
+	for (unsigned b = 0; b < 256; b++) {
+		uint64_t const bits = b * UINT64_C(0x0101010101010101) & UINT64_C(0x0102040810204080);
+		spreads[b] = (bits + UINT64_C(0x7F7F7F7F7F7F7F7F)) >> 7 & UINT64_C(0x0101010101010101);
+	}
 }
 
 static inline uint64_t planes(uint16_t p01, uint16_t p23) {
@@ -70,6 +75,10 @@ static inline uint64_t planes(uint16_t p01, uint16_t p23) {
 }
 
 static inline void drawCharacter(struct Vdc* v, unsigned n, uint16_t name, uint16_t p01, uint16_t p23) {
+	if (!(p01 | p23)) {
+		memset(v->background + 8 * n, 0, 8);
+		return;
+	}
 	uint64_t dots = planes(p01, p23);
 	// The palette goes only on dots that show: colour 0 of every palette is colour 0 of the first
 	uint64_t const shows = (dots + UINT64_C(0x0F0F0F0F0F0F0F0F)) >> 4 & UINT64_C(0x0101010101010101);
@@ -362,6 +371,7 @@ static void event(struct Vdc* v, enum VdcEvent which, int32_t at) {
 		break;
 	}
 	case VDC_LINE_END:
+		fetchBackground(v, (at - v->dot0) / v->dot);
 		v->raster = nextIsFirst(v) ? 64 : (uint16_t) (v->raster + 1);
 		if (v->raster == (v->reg[RCR] & 0x3FF) && (v->reg[CR] & CR_RASTER)) {
 			raise(v, VDC_RASTER, at);
@@ -394,11 +404,14 @@ static void event(struct Vdc* v, enum VdcEvent which, int32_t at) {
 }
 
 static void fetches(struct Vdc* v, int32_t now) {
-	if (v->fetched < v->characters) {
-		fetchBackground(v, (now - v->dot0) / v->dot);
-	}
-	if (v->cellsFetched < v->cellCount && v->at[VDC_LINE_END] == VDC_NEVER) {
-		fetchSprites(v, now);
+	// Past Exact, a line's fetches wait for its end
+	if (!v->pace) {
+		if (v->fetched < v->characters) {
+			fetchBackground(v, (now - v->dot0) / v->dot);
+		}
+		if (v->cellsFetched < v->cellCount && v->at[VDC_LINE_END] == VDC_NEVER) {
+			fetchSprites(v, now);
+		}
 	}
 	if (v->satRuns) {
 		copySat(v, now);
@@ -511,7 +524,7 @@ void vdcSetDot(struct Vdc* v, int32_t now, uint8_t dot) {
 // while sprites are fetched, and any at other times.
 static int32_t accessDone(const struct Vdc* v, int32_t now) {
 	int32_t dot = (now - v->dot0 + v->dot - 1) / v->dot;
-	if (v->fetched < v->characters && dot >= v->start && dot < v->end) {
+	if (v->characters && dot >= v->start && dot < v->end) {
 		int32_t const within = dot - v->start;
 		switch (v->access & 3) {
 		case 0:
@@ -529,7 +542,7 @@ static int32_t accessDone(const struct Vdc* v, int32_t now) {
 		}
 	}
 	int32_t t = dotTime(v, dot);
-	if (v->cellsFetched < v->cellCount && t >= (v->at[VDC_LINE_END] == VDC_NEVER ? v->cellsAt : v->at[VDC_LINE_END])) {
+	if (v->cellCount && t >= (v->at[VDC_LINE_END] == VDC_NEVER ? v->cellsAt : v->at[VDC_LINE_END])) {
 		int32_t const from = v->at[VDC_LINE_END] == VDC_NEVER ? v->cellsAt : v->at[VDC_LINE_END];
 		int32_t const until = from + v->cellCount * v->cellDots * v->dot;
 		t = t < until ? until : t;
@@ -545,6 +558,9 @@ static void hold(struct Vdc* v, int32_t* now) {
 }
 
 static void ask(struct Vdc* v, int32_t now) {
+	if (v->pace == 2) {
+		return;
+	}
 	v->busyUntil = accessDone(v, now);
 	// The fetches before it see the memory as it was
 	fetches(v, v->busyUntil < v->next ? v->busyUntil : v->next - 1);
@@ -651,6 +667,7 @@ void vdcReset(struct Vdc* v) {
 }
 
 void vdcPowerOn(struct Vdc* v) {
+	makeSpreads();
 	memset(v, 0, sizeof(*v));
 	for (unsigned i = 0; i < VDC_EVENTS; i++) {
 		v->at[i] = VDC_NEVER;
@@ -715,6 +732,7 @@ void vdcLoaded(struct Vdc* v, int32_t now) {
 #undef WITHIN
 	v->dot = v->dot == 4 || v->dot == 3 || v->dot == 2 ? v->dot : 4;
 	v->select &= 31;
+	v->pace = 0;
 	v->phase &= 3;
 	v->left = v->left ? v->left : 1;
 	v->scrollX &= 0x3FF;

@@ -125,6 +125,26 @@ void videoDraw(struct Pce* p, int32_t now) {
 	}
 	uint16_t dots[PCE_LINE / 2 + 4];
 	unsigned const from = s->drawn, count = (unsigned) to - from;
+	if (from == 0 && to == length && p->model != PCE_SUPERGRAFX && vdcShown(v) && vdcPlain(v)) {
+		// The usual line: whole, and of the background alone
+		uint32_t* const line = p->dots[s->line];
+		uint32_t const border = p->rgb[BORDER];
+		const uint8_t* const b = v->background + (v->scrollX & 7);
+		unsigned const left = vdcLeft(v), right = left + v->width;
+		unsigned x = 0;
+		unsigned const from1 = left < count ? left : count, to1 = right < count ? right : count;
+		for (; x < from1; x++) {
+			line[x] = border;
+		}
+		for (; x < to1; x++) {
+			line[x] = p->rgb[b[x - left]];
+		}
+		for (; x < count; x++) {
+			line[x] = border;
+		}
+		s->drawn = (uint16_t) to;
+		return;
+	}
 	stream(v, from, (unsigned) to, dots, BORDER);
 	if (p->model == PCE_SUPERGRAFX) {
 		uint16_t second[PCE_LINE / 2 + 4];
@@ -279,7 +299,9 @@ void videoWrite(struct Pce* p, int32_t now, unsigned address, uint8_t value) {
 		uint16_t const was = s->colours[s->colourAddress];
 		uint16_t const c = address & 1 ? (uint16_t) ((was & 0xFF) | (value & 1) << 8) : (uint16_t) ((was & 0x100) | value);
 		if (c != was) {
-			videoDraw(p, now);
+			if (p->mode == PCE_EXACT) {
+				videoDraw(p, now);
+			}
 			s->colours[s->colourAddress] = c;
 			p->rgb[s->colourAddress] = colour(s, s->colourAddress);
 		}
