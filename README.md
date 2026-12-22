@@ -12,7 +12,7 @@ Early: version 0.1, not released.
 
 | Part | State | Checked | Not checked |
 | --- | --- | --- | --- |
-| HuC6280 processor | Done | SingleStepTests: 640,000 tests of every opcode give the same registers, memory, length and order of cycles, but for the differences in docs/OPEN.md | The timer and interrupts are held to the manual (`chiptest`), not to a console |
+| HuC6280 processor | Done | SingleStepTests, 640,000 tests: 587,568 give the same registers, memory, length and order of cycles. The other 52,432 are known differences: 40,000 are the order of BBR's and BBS's reads, most of the rest are block transfers longer than the files record, and docs/OPEN.md has the others | The timer and interrupts are held to the manual (`chiptest`), not to a console |
 | HuC6270 display | Done | 29 free programs compared with Beetle's picture at one moment each. 17 are the same dot for dot. 4 show other timing figures, 5 show memory and colours they never set, 2 place their enemies at random, and 1 reads past the display's memory (docs/OPEN.md). When a write to the scroll registers still counts for the next line agrees with John Brandwood's measurements at all three dot clocks. | How long its copies and the processor's writes take, against a console |
 | HuC6260 colours | Done | As above | The exact shades |
 | Sound | Done | Pitch, level, balance, direct output, noise rate and pitch bend against the manual (`psgtest`) | Against a recording. What the noise sounds like is a guess. |
