@@ -9,6 +9,7 @@
 //   --cd FILE        a disc image for the CD-ROM² unit (or none: an open tray)
 //   --card M         the unit's memory: plain, super or arcade (arcade)
 //   --quick          its fast drive
+//   --cd-log         each command the drive gets, on stderr
 //   --mode M         exact, balanced or fast
 //   --hold F-T:KEYS  from frame F to T, the first player holds KEYS: letters of UDLRSN12 (S select, N run)
 //   --ppm F:FILE     frame F's picture
@@ -84,6 +85,20 @@ static uint16_t keysOf(const char* s) {
 	return keys;
 }
 
+static unsigned nowFrame;
+
+static void logCommand(const struct CdState* s, bool failed) {
+	if (failed) {
+		fprintf(stderr, "%6u   failed: %02X\n", nowFrame, s->sense);
+		return;
+	}
+	fprintf(stderr, "%6u ", nowFrame);
+	for (unsigned i = 0; i < s->length; i++) {
+		fprintf(stderr, " %02X", s->command[i]);
+	}
+	fputc('\n', stderr);
+}
+
 int main(int argc, char** argv) {
 	unsigned frames = 600;
 	enum PceModel model = PCE_PC_ENGINE;
@@ -93,7 +108,7 @@ int main(int argc, char** argv) {
 	const char* wav = NULL;
 	const char* cd = NULL;
 	enum PceCdMemory card = PCE_CD_ARCADE;
-	bool quick = false;
+	bool quick = false, cdLog = false;
 	struct Hold holds[256];
 	unsigned holdCount = 0;
 	struct { unsigned frame; const char* path; } shots[64];
@@ -111,6 +126,8 @@ int main(int argc, char** argv) {
 			card = *v == 'p' ? PCE_CD_PLAIN : *v == 's' ? PCE_CD_SUPER : PCE_CD_ARCADE, i++;
 		} else if (!strcmp(a, "--quick")) {
 			quick = true;
+		} else if (!strcmp(a, "--cd-log")) {
+			cdLog = true;
 		} else if (!strcmp(a, "--mode")) {
 			mode = *v == 'f' ? PCE_FAST : *v == 'b' ? PCE_BALANCED : PCE_EXACT, i++;
 		} else if (!strcmp(a, "--hold") && holdCount < 256) {
@@ -166,6 +183,7 @@ int main(int argc, char** argv) {
 			return 2;
 		}
 		p->cd->quick = quick;
+		p->cd->log = cdLog ? logCommand : NULL;
 	}
 	p->mode = mode;
 	p->overscan = overscan;
@@ -181,6 +199,7 @@ int main(int argc, char** argv) {
 	struct timespec t0, t1;
 	clock_gettime(CLOCK_MONOTONIC, &t0);
 	for (unsigned n = 0; n < frames; n++) {
+		nowFrame = n;
 		p->buttons[0] = 0;
 		for (unsigned i = 0; i < holdCount; i++) {
 			p->buttons[0] |= n >= holds[i].from && n <= holds[i].to ? holds[i].keys : 0;

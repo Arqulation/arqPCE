@@ -114,6 +114,16 @@ static bool dataAt(const struct Cd* c, int32_t lba) {
 	return c->disc.tracks[trackAt(c, lba)].control & 4;
 }
 
+// The same by the sector's own subchannel Q, which is right in the gap before a track too
+static bool dataSector(struct Cd* c, int32_t lba) {
+	const uint8_t* const q = driveRaw(c, lba) + 2352;
+	unsigned first = 0;
+	for (unsigned i = 0; i < 8; i++) {
+		first = first << 1 | (q[i] >> 6 & 1);
+	}
+	return (first & 15) == 1 ? first & 0x40 : dataAt(c, lba);
+}
+
 // --- The bus ---
 
 static void ask(struct CdState* s, int32_t at) {
@@ -137,8 +147,11 @@ static void finish(struct CdState* s, int32_t now, uint8_t status, uint8_t sense
 	s->bus = status;
 }
 
-static void fail(struct CdState* s, int32_t now, uint8_t sense) {
-	finish(s, now, CHECK, sense);
+static void fail(struct Cd* c, int32_t now, uint8_t sense) {
+	finish(&c->s, now, CHECK, sense);
+	if (c->log) {
+		c->log(&c->s, true);
+	}
 }
 
 static void reply(struct CdState* s, int32_t now, uint8_t length) {
@@ -336,11 +349,11 @@ static void read(struct Cd* c, int32_t now) {
 	int32_t const lba = (s->command[1] & 0x1F) << 16 | s->command[2] << 8 | s->command[3];
 	int32_t const count = s->command[4] ? s->command[4] : 256;
 	if (lba + count > c->disc.end) {
-		fail(s, now, BAD_ADDRESS);
+		fail(c, now, BAD_ADDRESS);
 		return;
 	}
-	if (!dataAt(c, lba)) {
-		fail(s, now, NOT_DATA);
+	if (!dataSector(c, lba)) {
+		fail(c, now, NOT_DATA);
 		return;
 	}
 	bool const played = s->audio != CD_SILENT;
@@ -367,11 +380,11 @@ static void search(struct Cd* c, int32_t now) {
 	struct CdState* const s = &c->s;
 	int32_t const lba = place(c);
 	if (lba < 0 || lba >= c->disc.end) {
-		fail(s, now, BAD_ADDRESS);
+		fail(c, now, BAD_ADDRESS);
 		return;
 	}
-	if (dataAt(c, lba)) {
-		fail(s, now, NOT_AUDIO);
+	if (dataSector(c, lba)) {
+		fail(c, now, NOT_AUDIO);
 		return;
 	}
 	s->playFrom = lba;
@@ -391,7 +404,7 @@ static void play(struct Cd* c, int32_t now) {
 	int32_t const to = place(c);
 	int const mode = s->command[1] & 7;
 	if (s->audio == CD_SILENT) {
-		fail(s, now, NOT_PLAYING);
+		fail(c, now, NOT_PLAYING);
 		return;
 	}
 	s->playTo = s->command[9] >> 6 == 3 || to < 0 || to > c->disc.end ? c->disc.end : to;
@@ -435,7 +448,7 @@ static void contents(struct Cd* c, int32_t now) {
 	default:
 		break;
 	}
-	fail(s, now, BAD_PARAMETER);
+	fail(c, now, BAD_PARAMETER);
 }
 
 static void where(struct Cd* c, int32_t now) {
@@ -452,6 +465,9 @@ static void where(struct Cd* c, int32_t now) {
 static void run(struct Cd* c, int32_t now) {
 	struct CdState* const s = &c->s;
 	uint8_t const what = s->command[0];
+	if (c->log) {
+		c->log(s, false);
+	}
 	if (what == 0x03) {
 		memset(s->reply, 0, sizeof s->reply);
 		s->reply[0] = 0x70;
@@ -462,7 +478,7 @@ static void run(struct Cd* c, int32_t now) {
 		return;
 	}
 	if (c->noDisc) {
-		fail(s, now, NO_DISC);
+		fail(c, now, NO_DISC);
 		return;
 	}
 	if (s->motor == CD_STOPPED) {
@@ -471,7 +487,7 @@ static void run(struct Cd* c, int32_t now) {
 	}
 	if (s->motor == CD_STARTING && now < s->motorAt) {
 		if (what == 0) {
-			fail(s, now, NOT_READY);
+			fail(c, now, NOT_READY);
 		} else {
 			// Anything else waits until the disc is up to speed
 			step(s, s->motorAt, RUN);
@@ -503,7 +519,7 @@ static void run(struct Cd* c, int32_t now) {
 		break;
 	case 0xDA:
 		if (s->audio == CD_SILENT) {
-			fail(s, now, NOT_PLAYING);
+			fail(c, now, NOT_PLAYING);
 			break;
 		}
 		s->audio = CD_PAUSED;
@@ -517,7 +533,7 @@ static void run(struct Cd* c, int32_t now) {
 		contents(c, now);
 		break;
 	default:
-		fail(s, now, BAD_COMMAND);
+		fail(c, now, BAD_COMMAND);
 		break;
 	}
 }
@@ -627,7 +643,7 @@ void driveEject(struct Cd* c, int32_t now) {
 	s->start = s->ahead = s->head = 0;
 	silence(s);
 	if (busy && s->step != TURN) {
-		fail(s, now, NO_DISC);
+		fail(c, now, NO_DISC);
 	}
 }
 

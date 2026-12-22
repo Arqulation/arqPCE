@@ -151,6 +151,8 @@ struct Cd {
 	bool noDisc;        // the tray is open
 	bool quick;         // a drive that finds and reads data four times as fast
 	int musicVolume, voiceVolume; // percent
+	// Told each command as the drive starts it, and again when it fails; NULL for nobody
+	void (*log)(const struct CdState* s, bool failed);
 
 	// Made from the state
 	int32_t next;       // when something the program could notice happens

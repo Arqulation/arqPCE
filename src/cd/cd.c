@@ -295,6 +295,10 @@ static void playPart(struct Pce* p) {
 			return;
 		}
 		takeQ(s, driveRaw(c, s->head));
+		if (s->q[0] & 0x40) {
+			driveMusicEnd(c, at); // data isn't played
+			return;
+		}
 	}
 	const uint8_t* const raw = driveRaw(c, s->head);
 	int32_t const loud = (int32_t) ((int64_t) MUSIC_LEVEL * 2 * loudness(s, at, false) * c->musicVolume / 25600);

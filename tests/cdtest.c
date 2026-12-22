@@ -405,6 +405,14 @@ static void music(void) {
 	check("over", q[0], 3);
 	check("at 0:04:74", q[8] << 8 | q[9], 0x0474);
 
+	// Into the data track: it stops there
+	command((uint8_t[10]) { 0xD8, 0, 0x00, 0x11, 0x00, 0, 0, 0, 0, 0x40 }, 10);
+	status();
+	int64_t const from = passed;
+	command((uint8_t[10]) { 0xD9, 2, 0, 0, 0, 0, 0, 0, 0, 0xC0 }, 10);
+	check("played up to the data track", status(), 0);
+	near("which takes, in ms", (double) (passed - from) * 1000 / PCE_CLOCK, 1000, 40);
+
 	// The third track, over and over, fading
 	command((uint8_t[10]) { 0xD8, 1, 0x03, 0, 0, 0, 0, 0, 0, 0x80 }, 10);
 	check("track 3 by its number", status(), 0);
