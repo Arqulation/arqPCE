@@ -58,6 +58,12 @@ target_link_libraries(pcerun arq_pce)
 add_executable(ssttest tests/ssttest.c)
 target_include_directories(ssttest PRIVATE src)
 
+# The controllers, read as programs read them; and save states with bytes changed at random
+add_executable(padtest tests/padtest.c)
+target_link_libraries(padtest arq_pce)
+add_executable(statefuzz tests/statefuzz.c)
+target_link_libraries(statefuzz arq_pce)
+
 # The sound generator against its manual
 add_executable(psgtest tests/psgtest.c)
 target_link_libraries(psgtest arq_pce)
