@@ -37,9 +37,9 @@ static uint8_t pad(const struct Pce* p, unsigned n, bool sel) {
 }
 
 uint8_t pcePadsRead(struct Pce* p, uint8_t port) {
-	// The lines nothing drives read 1: no CD-ROM unit (7), and 4 and 5. Bit 6 tells a PC Engine from a
-	// TurboGrafx-16, for games that run on one only.
-	uint8_t const fixed = p->model == PCE_TURBOGRAFX ? 0xB0 : 0xF0;
+	// The lines nothing drives read 1: 4 and 5, and 7, which a CD-ROM² unit pulls down. Bit 6 tells a
+	// PC Engine from a TurboGrafx-16, for games that run on one only.
+	uint8_t const fixed = (p->model == PCE_TURBOGRAFX ? 0x30 : 0x70) | (p->cd ? 0 : 0x80);
 	unsigned const n = p->tap ? p->s.player : 0;
 	if (port & CLR) {
 		return fixed;

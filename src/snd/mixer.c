@@ -14,21 +14,47 @@
 #define REST 10
 
 int16_t mixerStep[MIXER_PHASES][MIXER_TAPS];
+int16_t mixerPulse[MIXER_FINE][MIXER_TAPS + 1];
+
+// How far a low-pass under a Blackman window reaches at x samples from its middle
+static double lowPass(double x, double cut) {
+	double const pi = 3.14159265358979323846;
+	double const w = (x + MIXER_TAPS / 2) / MIXER_TAPS;
+	double const s = fabs(x) < 1e-9 ? cut : sin(cut * pi * x) / (pi * x);
+	return s * (0.42 - 0.5 * cos(2 * pi * w) + 0.08 * cos(4 * pi * w));
+}
+
+// A disc's 44100 samples a second. A pulse is a step up and then down again, so its shape here is how much
+// it changes from each sample to the next, and adds up to nothing.
+static void makePulses(void) {
+	double const rate = 21477270.0 / 450 / 44100;
+	for (unsigned p = 0; p < MIXER_FINE; p++) {
+		double shape[MIXER_TAPS], sum = 0;
+		for (unsigned i = 0; i < MIXER_TAPS; i++) {
+			shape[i] = lowPass((double) i - (MIXER_TAPS / 2 - 1) - (double) p / MIXER_FINE, 0.92);
+			sum += shape[i];
+		}
+		int before = 0;
+		for (unsigned i = 0; i < MIXER_TAPS; i++) {
+			int const now = (int) lrint(shape[i] / sum * rate * UNIT / 2);
+			mixerPulse[p][i] = (int16_t) (now - before);
+			before = now;
+		}
+		mixerPulse[p][MIXER_TAPS] = (int16_t) -before;
+	}
+}
 
 void mixerInit(void) {
 	static bool made;
 	if (made) {
 		return;
 	}
-	double const pi = 3.14159265358979323846;
-	// A low-pass at 0.9 of what the rate can carry, under a Blackman window
+	makePulses();
+	// A low-pass at 0.9 of what the rate can carry
 	for (unsigned p = 0; p < MIXER_PHASES; p++) {
 		double shape[MIXER_TAPS], sum = 0;
 		for (unsigned i = 0; i < MIXER_TAPS; i++) {
-			double const x = (double) i - (MIXER_TAPS / 2 - 1) - (double) p / MIXER_PHASES;
-			double const w = (x + MIXER_TAPS / 2) / MIXER_TAPS;
-			double const s = fabs(x) < 1e-9 ? 0.9 : sin(0.9 * pi * x) / (pi * x);
-			shape[i] = s * (0.42 - 0.5 * cos(2 * pi * w) + 0.08 * cos(4 * pi * w));
+			shape[i] = lowPass((double) i - (MIXER_TAPS / 2 - 1) - (double) p / MIXER_PHASES, 0.9);
 			sum += shape[i];
 		}
 		int total = 0;

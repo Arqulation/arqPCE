@@ -102,8 +102,8 @@ void pceCpuLoaded(struct Pce* p) {
 	p->loop.busy = true;
 }
 
-void pceCpuIrq(struct Pce* p, bool active, int32_t at) {
-	cpuLine(&p->s.cpu, HUC6280_IRQ1, active, at);
+void pceCpuIrq(struct Pce* p, unsigned line, bool active, int32_t at) {
+	cpuLine(&p->s.cpu, line, active, at);
 }
 
 uint8_t pceCpuHardwareRead(struct Pce* p, uint32_t address) {

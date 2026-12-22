@@ -41,6 +41,25 @@ static inline void mixerAdd(struct Mixer* m, uint32_t time, int32_t left, int32_
 	}
 }
 
+// Music that is samples already, at a rate below this one's: each sample is one pulse, and what comes out is
+// the smooth line through them. Time counts 1/MIXER_FINE of a sample.
+#define MIXER_FINE 512
+extern int16_t mixerPulse[MIXER_FINE][MIXER_TAPS + 1];
+
+static inline void mixerPlay(struct Mixer* m, uint32_t time, int32_t left, int32_t right) {
+	uint32_t const sample = time / MIXER_FINE;
+	if (sample >= MIXER_ROOM - 1) {
+		return;
+	}
+	const int16_t* const pulse = mixerPulse[time % MIXER_FINE];
+	int32_t* const l = m->left + sample;
+	int32_t* const r = m->right + sample;
+	for (unsigned i = 0; i < MIXER_TAPS + 1; i++) {
+		l[i] = (int32_t) ((uint32_t) l[i] + (uint32_t) pulse[i] * (uint32_t) left);
+		r[i] = (int32_t) ((uint32_t) r[i] + (uint32_t) pulse[i] * (uint32_t) right);
+	}
+}
+
 // After a save state is put back: a spoilt one's levels brought back into range
 void mixerLoaded(struct Mixer* m);
 // Ends a block of samples samples: writes them to out, 16-bit stereo

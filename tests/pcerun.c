@@ -2,10 +2,13 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
-// pcerun: runs a HuCard with no window, for tests and timing.
+// pcerun: runs a HuCard, or a card and a disc, with no window, for tests and timing.
 //   pcerun [options] <game.pce>
 //   --frames N       how many frames (600)
 //   --model M        engine, turbografx or supergrafx
+//   --cd FILE        a disc image for the CD-ROM² unit (or none: an open tray)
+//   --card M         the unit's memory: plain, super or arcade (arcade)
+//   --quick          its fast drive
 //   --mode M         exact, balanced or fast
 //   --hold F-T:KEYS  from frame F to T, the first player holds KEYS: letters of UDLRSN12 (S select, N run)
 //   --ppm F:FILE     frame F's picture
@@ -16,6 +19,7 @@
 //   --overscan       everything a television shows
 //   --time           how long it took
 
+#include "image.h"
 #include "pce.h"
 
 #include <stdio.h>
@@ -87,6 +91,9 @@ int main(int argc, char** argv) {
 	bool hash = false, states = false, timed = false, overscan = false, every = false, memory = false;
 	const char* path = NULL;
 	const char* wav = NULL;
+	const char* cd = NULL;
+	enum PceCdMemory card = PCE_CD_ARCADE;
+	bool quick = false;
 	struct Hold holds[256];
 	unsigned holdCount = 0;
 	struct { unsigned frame; const char* path; } shots[64];
@@ -98,6 +105,12 @@ int main(int argc, char** argv) {
 			frames = (unsigned) atoi(v), i++;
 		} else if (!strcmp(a, "--model")) {
 			model = *v == 's' ? PCE_SUPERGRAFX : *v == 't' ? PCE_TURBOGRAFX : PCE_PC_ENGINE, i++;
+		} else if (!strcmp(a, "--cd")) {
+			cd = v, i++;
+		} else if (!strcmp(a, "--card")) {
+			card = *v == 'p' ? PCE_CD_PLAIN : *v == 's' ? PCE_CD_SUPER : PCE_CD_ARCADE, i++;
+		} else if (!strcmp(a, "--quick")) {
+			quick = true;
 		} else if (!strcmp(a, "--mode")) {
 			mode = *v == 'f' ? PCE_FAST : *v == 'b' ? PCE_BALANCED : PCE_EXACT, i++;
 		} else if (!strcmp(a, "--hold") && holdCount < 256) {
@@ -138,6 +151,22 @@ int main(int argc, char** argv) {
 		return 2;
 	}
 	free(rom);
+	struct Disc* image = NULL;
+	if (cd) {
+		struct PceDisc disc = { 0 };
+		if (strcmp(cd, "none")) {
+			image = discOpen(cd);
+			if (!image) {
+				fprintf(stderr, "pcerun: %s isn't a disc\n", cd);
+				return 2;
+			}
+			disc = imageDisc(image);
+		}
+		if (!pceAddCd(p, image ? &disc : NULL, card)) {
+			return 2;
+		}
+		p->cd->quick = quick;
+	}
 	p->mode = mode;
 	p->overscan = overscan;
 	p->port[0] = PCE_PAD;
@@ -147,7 +176,7 @@ int main(int argc, char** argv) {
 		uint8_t const blank[44] = { 0 };
 		fwrite(blank, 1, 44, w);
 	}
-	uint8_t* const state = malloc(pceStateSize());
+	uint8_t* const state = malloc(pceStateSize(p));
 	uint64_t h = UINT64_C(0xCBF29CE484222325);
 	struct timespec t0, t1;
 	clock_gettime(CLOCK_MONOTONIC, &t0);
@@ -158,11 +187,14 @@ int main(int argc, char** argv) {
 		}
 		if (states) {
 			// A machine that just had the state put back must go on the same
-			pceSave(p, state);
+			size_t const took = pceSave(p, state);
 			bool const centred = p->s.psg.centred; // a setting, which a state leaves alone
 			memset(&p->s, 0xA5, sizeof p->s);
 			p->s.psg.centred = centred;
-			if (!pceLoadState(p, state, pceStateSize())) {
+			if (p->cd) {
+				memset(&p->cd->s, 0xA5, sizeof p->cd->s);
+			}
+			if (!pceLoadState(p, state, took)) {
 				fprintf(stderr, "pcerun: a state was refused\n");
 				return 1;
 			}
@@ -173,6 +205,10 @@ int main(int argc, char** argv) {
 			if (memory) {
 				f = mix(f, &p->s.cpu, sizeof p->s.cpu);
 				f = mix(f, p->s.ram, sizeof p->s.ram);
+				if (p->cd) {
+					f = mix(f, p->cd->s.ram, sizeof p->cd->s.ram);
+					f = mix(f, p->cd->s.adpcm, sizeof p->cd->s.adpcm);
+				}
 				f = mix(f, p->s.colours, sizeof p->s.colours);
 				f = mix(f, p->s.vdc[0].vram, sizeof p->s.vdc[0].vram);
 				f = mix(f, p->s.vdc[1].vram, sizeof p->s.vdc[1].vram);
@@ -214,6 +250,9 @@ int main(int argc, char** argv) {
 	}
 	free(state);
 	pceUnload(p);
+	if (image) {
+		discClose(image);
+	}
 	free(p);
 	return 0;
 }

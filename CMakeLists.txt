@@ -16,8 +16,12 @@ set(CORE_SOURCES
 	src/vdc.c
 	src/video.c
 	src/input.c
+	src/cd/cd.c
+	src/cd/drive.c
+	src/cd/arcade.c
 	src/snd/huc6280psg.c
 	src/snd/mixer.c
+	src/snd/msm5205.c
 )
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
@@ -52,7 +56,8 @@ endif()
 
 # Headless runner for games and test ROMs
 add_executable(pcerun tests/pcerun.c)
-target_link_libraries(pcerun arq_pce)
+target_include_directories(pcerun PRIVATE libretro)
+target_link_libraries(pcerun arq_pce arqulators-disc)
 
 # The HuC6280 against SingleStepTests' files
 add_executable(ssttest tests/ssttest.c)
@@ -64,9 +69,13 @@ target_link_libraries(padtest arq_pce)
 # The timer, interrupts, HuCard banks and the SuperGrafx's priorities
 add_executable(chiptest tests/chiptest.c)
 target_link_libraries(chiptest arq_pce)
+# The CD-ROM² unit, with a disc made up for it
+add_executable(cdtest tests/cdtest.c)
+target_link_libraries(cdtest arq_pce)
 # Save states with bytes changed at random
 add_executable(statefuzz tests/statefuzz.c)
-target_link_libraries(statefuzz arq_pce)
+target_include_directories(statefuzz PRIVATE libretro)
+target_link_libraries(statefuzz arq_pce arqulators-disc)
 
 # The sound generator against its manual
 add_executable(psgtest tests/psgtest.c)
@@ -101,3 +110,4 @@ enable_testing()
 add_test(NAME psg COMMAND psgtest)
 add_test(NAME pads COMMAND padtest)
 add_test(NAME chips COMMAND chiptest)
+add_test(NAME cd COMMAND cdtest)

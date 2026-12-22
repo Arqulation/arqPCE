@@ -32,8 +32,21 @@ static void updateIrq(struct Pce* p) {
 		if (second(p)) {
 			at = active ? (a->irq ? a->irqAt : b->irqAt) : (a->irqAt > b->irqAt ? a->irqAt : b->irqAt);
 		}
-		pceCpuIrq(p, active, at);
+		pceCpuIrq(p, HUC6280_IRQ1, active, at);
 	}
+}
+
+static void updateCdIrq(struct Pce* p, int32_t now) {
+	bool const active = cdIrq(p);
+	if (active != (p->s.cpu.off[HUC6280_IRQ2] == HUC6280_NEVER)) {
+		pceCpuIrq(p, HUC6280_IRQ2, active, now);
+	}
+}
+
+static void cdUpTo(struct Pce* p, int32_t now) {
+	// Its events end where the processor stops for them, so now is when an interrupt came
+	cdRun(p, now);
+	updateCdIrq(p, now);
 }
 
 static void run(struct Pce* p, int32_t now) {
@@ -43,6 +56,9 @@ static void run(struct Pce* p, int32_t now) {
 		vdcRun(&s->vdc[1], now);
 	}
 	updateIrq(p);
+	if (p->cd && (now >= p->cd->next || now - p->cd->s.now > 100)) {
+		cdUpTo(p, now);
+	}
 }
 
 void pceSetLimit(struct Pce* p) {
@@ -51,6 +67,9 @@ void pceSetLimit(struct Pce* p) {
 	limit = s->vdc[0].next < limit ? s->vdc[0].next : limit;
 	if (second(p) && s->vdc[1].next < limit) {
 		limit = s->vdc[1].next;
+	}
+	if (p->cd && p->cd->next < limit) {
+		limit = p->cd->next;
 	}
 	limit = s->cpu.timerAt < limit ? s->cpu.timerAt : limit;
 	p->limit = s->frameDone ? INT32_MIN : limit;
@@ -186,6 +205,9 @@ static void displayWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t v
 
 uint8_t pceIoRead(struct Pce* p, struct HuC6280* c, uint32_t a) {
 	if (a < 0x1FE000) {
+		if (p->cd && p->cd->arcadeRam && a >> 15 == 0x80000 >> 15) {
+			return arcadeData(p->cd, a >> 13 & 3, false, 0);
+		}
 		return p->s.backupOpen && a >> 11 == BACKUP_AT >> 11 ? p->s.backup[a & 0x7FF] : 0xFF;
 	}
 	switch (a >> 10 & 7) {
@@ -197,12 +219,22 @@ uint8_t pceIoRead(struct Pce* p, struct HuC6280* c, uint32_t a) {
 	case 1:
 		c->clock += c->cycle;
 		return videoRead(p, c->clock, a & 7);
-	case 6:
+	case 6: {
+		if (a & 0x200) {
+			return p->cd && p->cd->arcadeRam ? arcadeRead(p->cd, a) : 0xFF;
+		}
 		if ((a & 0xF) == 3) {
-			// The CD-ROM unit's: reading it locks the backup memory
+			// The CD-ROM² unit's: using it locks the backup memory
 			p->s.backupOpen = false;
 		}
-		return 0xFF;
+		if (!p->cd) {
+			return 0xFF;
+		}
+		uint8_t const v = cdRead(p, c->clock, a & 0xFF);
+		updateCdIrq(p, c->clock);
+		pceSetLimit(p);
+		return v;
+	}
 	case 7:
 		return 0xFF;
 	default:
@@ -212,7 +244,9 @@ uint8_t pceIoRead(struct Pce* p, struct HuC6280* c, uint32_t a) {
 
 void pceIoWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t value) {
 	if (a < 0x1FE000) {
-		if (p->bigCard && a >= 0x1FF0 && a <= 0x1FF3) {
+		if (p->cd && p->cd->arcadeRam && a >> 15 == 0x80000 >> 15) {
+			arcadeData(p->cd, a >> 13 & 3, true, value);
+		} else if (p->bigCard && a >= 0x1FF0 && a <= 0x1FF3) {
 			p->s.bank = a & 3;
 			pceMap(p);
 		} else if (p->s.backupOpen && a >> 11 == BACKUP_AT >> 11) {
@@ -236,8 +270,21 @@ void pceIoWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t value) {
 		pceSetLimit(p);
 		break;
 	case 6:
+		if (a & 0x200) {
+			if (p->cd && p->cd->arcadeRam) {
+				arcadeWrite(p->cd, a, value);
+			}
+			break;
+		}
 		if ((a & 0xF) == 7 && (value & 0x80)) {
 			p->s.backupOpen = true;
+		} else if ((a & 0xF) == 3) {
+			p->s.backupOpen = false;
+		}
+		if (p->cd) {
+			cdWrite(p, c->clock, a & 0xFF, value);
+			updateCdIrq(p, c->clock);
+			pceSetLimit(p);
 		}
 		break;
 	case 7:
@@ -273,6 +320,16 @@ void pceMap(struct Pce* p) {
 	for (unsigned i = 0; i < 4; i++) {
 		p->read[0xF8 + i] = p->write[0xF8 + i] = s->ram + (second(p) ? i * 0x2000 : 0);
 	}
+	struct Cd* const cd = p->cd;
+	for (unsigned i = 0; i < 8 && cd; i++) {
+		p->read[0x80 + i] = p->write[0x80 + i] = cd->s.ram + i * 0x2000;
+	}
+	for (unsigned i = 0; i < 0x18 && cd && cd->memory != PCE_CD_PLAIN; i++) {
+		p->read[0x68 + i] = p->write[0x68 + i] = cd->s.superRam + i * 0x2000;
+	}
+	for (unsigned i = 0; i < 4 && cd && cd->arcadeRam; i++) {
+		p->read[0x40 + i] = NULL;
+	}
 }
 
 // --- The machine ---
@@ -289,6 +346,10 @@ void pceReset(struct Pce* p) {
 	s->player = s->scan = 0;
 	pceMap(p);
 	updateIrq(p);
+	if (p->cd) {
+		cdReset(p);
+		updateCdIrq(p, s->cpu.clock);
+	}
 	psgPowerOn(&s->psg);
 	pceCpuReset(p);
 }
@@ -362,7 +423,36 @@ bool pceLoad(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model
 	return true;
 }
 
+bool pceAddCd(struct Pce* p, const struct PceDisc* disc, enum PceCdMemory memory) {
+	struct Cd* const c = calloc(1, sizeof *c);
+	if (!c) {
+		return false;
+	}
+	if (memory == PCE_CD_ARCADE) {
+		c->arcadeRam = calloc(1, ARCADE_RAM);
+		if (!c->arcadeRam) {
+			free(c);
+			return false;
+		}
+	}
+	c->memory = memory;
+	c->musicVolume = c->voiceVolume = 100;
+	c->noDisc = !disc;
+	if (disc) {
+		c->disc = *disc;
+	}
+	p->cd = c;
+	cdPowerOn(p);
+	pceReset(p);
+	return true;
+}
+
 void pceUnload(struct Pce* p) {
+	if (p->cd) {
+		free(p->cd->arcadeRam);
+		free(p->cd);
+		p->cd = NULL;
+	}
 	free(p->rom);
 	p->rom = NULL;
 	p->romBanks = 0;
@@ -396,6 +486,9 @@ void pceRunFrame(struct Pce* p) {
 	pceCpuRebase(p, end);
 	vdcRebase(&s->vdc[0], end);
 	vdcRebase(&s->vdc[1], end);
+	if (p->cd) {
+		cdRebase(p, end);
+	}
 	s->mouseAt = s->mouseAt < INT32_MIN / 2 + end ? INT32_MIN / 2 : s->mouseAt - end;
 	s->lineAt = 0;
 	p->frameRate = PCE_CLOCK / (PCE_LINE * (s->longFrame ? 263.0 : 262.0));
@@ -410,14 +503,42 @@ struct StateHeader {
 	uint32_t magic, version, model, size;
 };
 
-size_t pceStateSize(void) {
-	return sizeof(struct StateHeader) + sizeof(struct PceState);
+// With a CD-ROM² unit, its state follows, and what has been written of an Arcade Card's memory
+size_t pceStateSize(const struct Pce* p) {
+	size_t size = sizeof(struct StateHeader) + sizeof(struct PceState);
+	if (p->cd) {
+		size += sizeof(struct CdState);
+		if (p->cd->arcadeRam) {
+			size += sizeof(struct ArcadeState) + ARCADE_RAM;
+		}
+	}
+	return size;
 }
 
-void pceSave(const struct Pce* p, uint8_t* data) {
-	struct StateHeader const h = { STATE_MAGIC, STATE_VERSION, p->model, sizeof(struct PceState) };
-	memcpy(data, &h, sizeof h);
-	memcpy(data + sizeof h, &p->s, sizeof p->s);
+// What machine it's a state of
+static uint32_t kind(const struct Pce* p) {
+	return (uint32_t) p->model | (p->cd ? (p->cd->memory + 1u) << 8 : 0);
+}
+
+size_t pceSave(const struct Pce* p, uint8_t* data) {
+	struct StateHeader const h = { STATE_MAGIC, STATE_VERSION, kind(p), sizeof(struct PceState) };
+	uint8_t* at = data;
+	memcpy(at, &h, sizeof h);
+	at += sizeof h;
+	memcpy(at, &p->s, sizeof p->s);
+	at += sizeof p->s;
+	const struct Cd* const c = p->cd;
+	if (c) {
+		memcpy(at, &c->s, sizeof c->s);
+		at += sizeof c->s;
+		if (c->arcadeRam) {
+			memcpy(at, &c->arcade, sizeof c->arcade);
+			at += sizeof c->arcade;
+			memcpy(at, c->arcadeRam, c->arcade.top);
+			at += c->arcade.top;
+		}
+	}
+	return (size_t) (at - data);
 }
 
 static void flag(bool* b) {
@@ -428,12 +549,29 @@ static void flag(bool* b) {
 
 bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	struct StateHeader h;
-	if (size < pceStateSize()) {
+	size_t need = sizeof h + sizeof p->s + (p->cd ? sizeof p->cd->s : 0);
+	size_t const arcadeAt = need;
+	need += p->cd && p->cd->arcadeRam ? sizeof p->cd->arcade : 0;
+	if (size < need) {
 		return false;
 	}
 	memcpy(&h, data, sizeof h);
-	if (h.magic != STATE_MAGIC || h.version != STATE_VERSION || h.model != (uint32_t) p->model || h.size != sizeof(struct PceState)) {
+	if (h.magic != STATE_MAGIC || h.version != STATE_VERSION || h.model != kind(p) || h.size != sizeof(struct PceState)) {
 		return false;
+	}
+	struct Cd* const c = p->cd;
+	if (c && c->arcadeRam) {
+		struct ArcadeState a;
+		memcpy(&a, data + arcadeAt, sizeof a);
+		if (a.top > ARCADE_RAM || size - need < a.top) {
+			return false;
+		}
+		// Above that there's still nothing
+		if (c->arcade.top > a.top) {
+			memset(c->arcadeRam + a.top, 0, c->arcade.top - a.top);
+		}
+		c->arcade = a;
+		memcpy(c->arcadeRam, data + need, a.top);
 	}
 	struct PceState* const s = &p->s;
 	bool const centred = s->psg.centred;
@@ -467,6 +605,10 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	vdcLoaded(&s->vdc[0], 0);
 	vdcLoaded(&s->vdc[1], 0);
 	s->vdc[1].dot = s->vdc[0].dot;
+	if (c) {
+		memcpy(&c->s, data + sizeof h + sizeof *s, sizeof c->s);
+		cdLoaded(p);
+	}
 	pceMap(p);
 	videoColours(p);
 	return true;

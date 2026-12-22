@@ -380,11 +380,11 @@ unsigned retro_get_region(void) {
 }
 
 size_t retro_serialize_size(void) {
-	return loaded ? pceStateSize() : 0;
+	return loaded ? pceStateSize(&pce) : 0;
 }
 
 bool retro_serialize(void* data, size_t size) {
-	if (!loaded || size < pceStateSize()) {
+	if (!loaded || size < pceStateSize(&pce)) {
 		return false;
 	}
 	pceSave(&pce, data);

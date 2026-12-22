@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
+#include "cd/cd.h"
 #include "cpu/huc6280.h"
 #include "snd/huc6280psg.h"
 #include "snd/mixer.h"
@@ -12,7 +13,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// arqPCE: NEC's PC Engine and TurboGrafx-16, and the SuperGrafx, playing HuCards.
+// arqPCE: NEC's PC Engine and TurboGrafx-16, and the SuperGrafx, playing HuCards
+// and CD-ROM² discs.
 
 enum PceModel { PCE_PC_ENGINE, PCE_TURBOGRAFX, PCE_SUPERGRAFX };
 
@@ -87,6 +89,7 @@ struct Pce {
 	uint8_t* rom; // rounded up to whole 8 KiB banks
 	unsigned romBanks;
 	bool bigCard;
+	struct Cd* cd; // the CD-ROM² unit, or NULL
 	const uint8_t* read[256]; // each 8 KiB bank's memory, or NULL
 	uint8_t* write[256];
 
@@ -131,14 +134,19 @@ struct Pce {
 
 // The game is copied. False if it isn't one.
 bool pceLoad(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model);
+// Plugs a CD-ROM² unit in, for a card just loaded: a System Card, which starts its disc, or any other.
+// disc may be NULL, for an open tray, and is copied; its image stays the caller's.
+bool pceAddCd(struct Pce* p, const struct PceDisc* disc, enum PceCdMemory memory);
 void pceUnload(struct Pce* p);
 void pceReset(struct Pce* p);
 void pceRunFrame(struct Pce* p);
 // The sound generator's version: the HuC6280A of later machines doesn't click when a level changes
 void pceSetCentredSound(struct Pce* p, bool centred);
 
-size_t pceStateSize(void);
-void pceSave(const struct Pce* p, uint8_t* data);
+// As much as one takes at most
+size_t pceStateSize(const struct Pce* p);
+// How much this one takes
+size_t pceSave(const struct Pce* p, uint8_t* data);
 // False, and nothing changed, if it isn't a state of this model's
 bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size);
 
@@ -157,7 +165,7 @@ void pceCpuRun(struct Pce* p);
 void pceCpuReset(struct Pce* p);
 void pceCpuRebase(struct Pce* p, int32_t by);
 void pceCpuLoaded(struct Pce* p);
-void pceCpuIrq(struct Pce* p, bool active, int32_t at);
+void pceCpuIrq(struct Pce* p, unsigned line, bool active, int32_t at);
 uint8_t pceCpuHardwareRead(struct Pce* p, uint32_t address);
 void pceCpuHardwareWrite(struct Pce* p, uint32_t address, uint8_t value);
 
