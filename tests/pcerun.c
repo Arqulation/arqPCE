@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
 	bool hash = false, states = false, timed = false, overscan = false, every = false;
 	const char* path = NULL;
 	const char* wav = NULL;
-	struct Hold holds[64];
+	struct Hold holds[256];
 	unsigned holdCount = 0;
 	struct { unsigned frame; const char* path; } shots[64];
 	unsigned shotCount = 0;
@@ -99,7 +99,7 @@ int main(int argc, char** argv) {
 			model = *v == 's' ? PCE_SUPERGRAFX : *v == 't' ? PCE_TURBOGRAFX : PCE_PC_ENGINE, i++;
 		} else if (!strcmp(a, "--mode")) {
 			mode = *v == 'f' ? PCE_FAST : *v == 'b' ? PCE_BALANCED : PCE_EXACT, i++;
-		} else if (!strcmp(a, "--hold") && holdCount < 64) {
+		} else if (!strcmp(a, "--hold") && holdCount < 256) {
 			char keys[32] = "";
 			struct Hold* const h = &holds[holdCount];
 			if (sscanf(v, "%u-%u:%31s", &h->from, &h->to, keys) == 3) {

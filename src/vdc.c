@@ -23,6 +23,13 @@ enum {
 // A copied word takes four dots, either kind
 #define COPY_DOTS 4
 
+// The line's settings are taken this many ticks before the dot ahead of its first fetch, and the horizontal
+// scroll some ticks after them, by the ticks a dot takes. John Brandwood measured on consoles how late after
+// a raster interrupt a write to CR, BXR and BYR still counts for the next line, at each of the three dot
+// clocks. These agree with all nine; each has a range of two or three ticks that would.
+#define LATCH_EARLY 3
+static const uint8_t scrollLate[5] = { 0, 0, 4, 3, 5 };
+
 static const uint16_t steps[4] = { 1, 32, 64, 128 };
 
 static inline int32_t dotTime(const struct Vdc* v, int32_t dot) {
@@ -331,7 +338,7 @@ static void event(struct Vdc* v, enum VdcEvent which, int32_t at) {
 		if (v->blanking) {
 			v->access = (uint8_t) v->reg[MWR];
 			if (v->control & CR_BLANK) {
-				raise(v, VDC_BLANK, at);
+				raise(v, VDC_BLANK, at + LATCH_EARLY + v->dot);
 			}
 			if (v->satWanted || (v->reg[DCR] & DCR_REPEAT)) {
 				v->satWanted = false;
@@ -467,8 +474,8 @@ void vdcLine(struct Vdc* v, int32_t now, uint8_t dot, bool sync) {
 	v->characters = v->fetched = 0;
 	v->part = 0;
 	if (start < end) {
-		v->at[VDC_LATCH] = dotTime(v, (int32_t) start - 1);
-		v->at[VDC_SCROLL] = dotTime(v, (int32_t) start + 1);
+		v->at[VDC_LATCH] = dotTime(v, (int32_t) start - 1) - LATCH_EARLY;
+		v->at[VDC_SCROLL] = v->at[VDC_LATCH] + scrollLate[dot];
 	} else {
 		v->at[VDC_LATCH] = dotTime(v, (int32_t) end - 2);
 		v->at[VDC_SCROLL] = dotTime(v, (int32_t) end - 1);
