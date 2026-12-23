@@ -44,6 +44,18 @@
 // program sets another at E80 and EC0
 enum { FX_IRQ_3D, FX_IRQ_VDC_B, FX_IRQ_KING, FX_IRQ_VDC_A, FX_IRQ_PAD, FX_IRQ_EXTERNAL, FX_IRQ_TIMER };
 
+// The HuC6271's decoder: its code tables, and what a picture's first strip sets for the rest
+#define RAINBOW_WIDTH 256
+#define RAINBOW_COLOUR 0x1000000u
+struct Rainbow {
+	uint16_t codes[2][4096];
+	uint8_t tables[2][64], scale;
+	uint8_t unknown; // the last kind of strip it doesn't know
+	bool exact;      // the last strip's codes ended where it does
+};
+void rainbowPowerOn(struct Rainbow* r);
+unsigned rainbowStrip(struct Rainbow* r, const uint8_t* p, unsigned size, uint32_t* dots);
+
 struct FxPad {
 	bool busy, done, input;
 	uint8_t control;
@@ -102,6 +114,14 @@ struct Fx {
 	uint32_t buttons[2];
 	struct Cd cd; // the drive alone: its interface is King
 	uint32_t yuv[512]; // the colours, as Y8U8V8
+	// Video: what's left of the transfer, and the strip shown now with the one decoded for after it
+	struct Rainbow rainbow;
+	uint32_t video[2][16 * RAINBOW_WIDTH];
+	uint32_t videoAt, videoScroll;
+	uint8_t videoLeft, videoShown;
+	bool videoReady[2];
+	int videoLine; // where the shown strip started
+	unsigned videoStrips, videoExact; // how many there were, and how many decoded whole, for the tests
 	uint32_t picture[FX_HEIGHT * FX_WIDTH];
 	unsigned width, height;
 	int32_t limit;

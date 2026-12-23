@@ -68,4 +68,9 @@ of trust is the maker's manual, then a measurement on a console. What another em
   menu. Guesses: the clocks that memory takes, how long a controller's transfer takes, the order of layers with
   the same priority, and that with cellophane "in front" the constant colour is mixed over each layer that asks
   for it. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet: King's
-  rotation, the HuC6271, sound, and save states.
+  rotation, sound, and save states.
+- The HuC6271's video, whose format no document found gives. It was worked out from the BIOS's opening, whose 450
+  coded strips and 15 of runs all decode to exactly their end. Inferred: a few of the long codes, which follow from
+  the order of the rest and were hardly or never seen; that the scale is for all but the level of a colour; how
+  the scaled tables round; that the drawn strip is the one handed over 16 lines before; that colour 0 of the runs is
+  see-through. Its registers 204 to 214 do nothing here.

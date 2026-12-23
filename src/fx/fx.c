@@ -197,6 +197,14 @@ static void portWrite(struct Fx* f, uint32_t a, uint32_t v, bool wide) {
 			padWrite(f, a | 2, v >> 16);
 		}
 		break;
+	case 0x2:
+		// Its other registers aren't understood: programs set them once, to the same values
+		if (!(a & 0xFC)) {
+			f->videoScroll = wide ? v : a & 2 ? (f->videoScroll & 0xFFFF) | v << 16 : (f->videoScroll & 0xFFFF0000) | v;
+		} else {
+			unknown(f, a, v, true);
+		}
+		break;
 	case 0x3:
 	case 0x4:
 	case 0x5:
@@ -408,6 +416,10 @@ void fxReset(struct Fx* f) {
 	s->copying = s->half = false;
 	memset(s->voice, 0, sizeof s->voice);
 	s->voiceEvents = 0;
+	rainbowPowerOn(&f->rainbow);
+	f->videoLeft = f->videoShown = 0;
+	f->videoReady[0] = f->videoReady[1] = false;
+	f->videoScroll = 0;
 	fxDriveReset(f);
 }
 

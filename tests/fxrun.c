@@ -88,7 +88,20 @@ int main(int argc, char** argv) {
 		if (frame % every) {
 			continue;
 		}
+		// King's memory too, for the pictures it hands to the HuC6271
+		if (getenv("FXKRAM")) {
+			char kram[32];
+			snprintf(kram, sizeof kram, "k%04u.bin", frame);
+			FILE* const file = fopen(kram, "wb");
+			if (file) {
+				fwrite(fx.s.kram, 1, sizeof fx.s.kram, file);
+				fclose(file);
+			}
+			printf("frame %u: video %X at %X from line %X, %X blocks, raster %X, pages %X\n", frame, fx.s.king[0x40], fx.s.king[0x41], fx.s.king[0x42],
+				fx.s.king[0x43], fx.s.king[0x44], fx.s.king[0x0F]);
+		}
 		const struct FxState* const s = &fx.s;
+		printf("frame %u: %u strips of video, %u of them whole, last unknown kind %02X\n", frame, fx.videoStrips, fx.videoExact, fx.rainbow.unknown);
 		printf("frame %u: pc %08X psw %05X mask %02X mixer %04X %04X %04X king modes %X order %X, displays %u+%u %u+%u, control %X %X\n", frame,
 			s->cpu.pc, s->cpu.psw, s->mask, s->mixer[0], s->mixer[8], s->mixer[9], s->king[0x10], s->king[0x12],
 			vdcLeft(&s->vdc[0]), s->vdc[0].width, vdcLeft(&s->vdc[1]), s->vdc[1].width, s->vdc[0].reg[5], s->vdc[1].reg[5]);

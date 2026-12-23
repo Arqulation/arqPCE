@@ -140,8 +140,48 @@ static void voiceStep(struct FxState* s, unsigned n) {
 	}
 }
 
+// Every 16 lines King hands over a strip, which is shown while the next one is decoded. With the BIOS's start
+// at line 6, that puts its first strip at the top of the picture.
+#define STRIP_BYTES 0x4000
+
+static void video(struct Fx* f, unsigned line) {
+	struct FxState* const s = &f->s;
+	if (s->king[KING_VIDEO] & 1 && line == (s->king[KING_VIDEO + 2] & 0x1FF)) {
+		f->videoAt = s->king[KING_VIDEO + 1] & 0x3FFFF;
+		f->videoLeft = s->king[KING_VIDEO + 3] & 31;
+		f->videoReady[0] = f->videoReady[1] = false;
+		f->videoLine = (int) line;
+	} else if ((int) line - f->videoLine != 16 || !(f->videoLeft || f->videoReady[!f->videoShown])) {
+		return;
+	}
+	f->videoLine = (int) line;
+	f->videoReady[f->videoShown] = false;
+	f->videoShown ^= 1;
+	if (!f->videoLeft) {
+		return;
+	}
+	f->videoLeft--;
+	const uint16_t* const page = s->kram + (s->king[KING_PAGES] >> 16 & 1 ? 0x40000 : 0);
+	uint8_t bytes[STRIP_BYTES];
+	for (unsigned i = 0; i < STRIP_BYTES / 2; i++) {
+		uint16_t const v = page[(f->videoAt + i) & 0x3FFFF];
+		bytes[2 * i] = (uint8_t) v;
+		bytes[2 * i + 1] = (uint8_t) (v >> 8);
+	}
+	uint32_t* const dots = f->video[!f->videoShown];
+	memset(dots, 0, sizeof f->video[0]);
+	f->rainbow.exact = false;
+	unsigned const used = rainbowStrip(&f->rainbow, bytes, STRIP_BYTES, dots);
+	f->videoStrips += used != 0;
+	f->videoExact += f->rainbow.exact;
+	f->videoReady[!f->videoShown] = used && f->rainbow.exact;
+	f->videoAt += (used + 1) / 2;
+	f->videoLeft = used ? f->videoLeft : 0;
+}
+
 void fxKingLine(struct Fx* f, unsigned line) {
 	struct FxState* const s = &f->s;
+	video(f, line);
 	if (s->king[KING_VIDEO] & 2 && line == (s->king[KING_RASTER] & 0x1FF)) {
 		s->kingEvents |= EVENT_RASTER;
 	}
@@ -459,6 +499,31 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 			for (unsigned x = 0; x < width; x++) {
 				dots[x] = dots[x] == CLEAR || dots[x] & DIRECT ? dots[x] : f->yuv[(dots[x] + first) & 511];
 			}
+		}
+	}
+
+	int const strip = (int) f->s.line - f->videoLine;
+	if (mode & 0x4000 && f->videoReady[f->videoShown] && strip >= 0 && strip < 16) {
+		const uint32_t* const dots = f->video[f->videoShown] + strip * RAINBOW_WIDTH;
+		const uint16_t* const key = s->mixer + 10; // the most and the least Y, U and V of what's see-through
+		on[LAYER_VIDEO] = true;
+		for (unsigned x = 0; x < width; x++) {
+			uint32_t const c = x < RAINBOW_WIDTH ? dots[(x + f->videoScroll) & (RAINBOW_WIDTH - 1)] : CLEAR;
+			if (c != CLEAR && c & RAINBOW_COLOUR) {
+				// Colour 0 is taken to be see-through, as in King's backgrounds: the BIOS puts a maker's logo on a wall
+				unsigned const n = c & 127;
+				layer[LAYER_VIDEO][x] = n ? f->yuv[(n + (s->mixer[7] & 127) * 2) & 511] : CLEAR;
+				continue;
+			}
+			bool hidden = c == CLEAR;
+			if (!hidden) {
+				hidden = true;
+				for (unsigned i = 0; i < 3; i++) {
+					unsigned const v = c >> (16 - 8 * i) & 255;
+					hidden &= v <= key[i] >> 8 && v >= (key[i] & 255u);
+				}
+			}
+			layer[LAYER_VIDEO][x] = hidden ? CLEAR : DIRECT | c;
 		}
 	}
 
