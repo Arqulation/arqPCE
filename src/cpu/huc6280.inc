@@ -49,6 +49,9 @@
 
 // The timer's prescaler: 1024 of the clock divided by three
 #define HUC6280_TIMER_STEP (3 * 1024)
+// Longer than any instruction: a block transfer of 64 KiB at low speed, each byte held up by the display.
+// The timer may be that late, since what it does waits for the instruction to end.
+#define HUC6280_LONGEST (65536 * 6 * 12 * 2)
 // How long before it starts again its count has gone past 0: a guess
 #define HUC6280_TIMER_WRAP 12
 
@@ -220,7 +223,7 @@ static __attribute__((cold, unused)) void HUC6280_NAME(Loaded)(struct HuC6280* c
 	c->disableBefore &= 7;
 	if (!c->timerOn) {
 		c->timerAt = HUC6280_NEVER;
-	} else if (c->timerAt < c->clock - HUC6280_TIMER_STEP || c->timerAt > c->clock + 128 * HUC6280_TIMER_STEP) {
+	} else if (c->timerAt < c->clock - HUC6280_LONGEST || c->timerAt > c->clock + 128 * HUC6280_TIMER_STEP) {
 		c->timerAt = c->clock + (c->timerReload + 1) * HUC6280_TIMER_STEP;
 	}
 	c->changed |= 7;

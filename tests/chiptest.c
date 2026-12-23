@@ -281,12 +281,58 @@ static void superGrafx(void) {
 	check("the first window's edge", line[23] & 0xFF, 4 * 255 / 7);
 }
 
+// A block transfer is one instruction, so a frame can end with the timer's count long run out and its interrupt
+// still to come. A state made there has to keep it.
+static void lateTimer(void) {
+	static const uint8_t code[] = {
+		0xD4,             // CSH
+		0xA9, 0xFF, 0x53, 0x01, 0xA9, 0xF8, 0x53, 0x02, // TAM
+		0xA2, 0xFF, 0x9A, // stack
+		0x64, 0x00,       // STZ $00
+		0xA9, 0x03, 0x8D, 0x00, 0x0C, // reload 3
+		0xA9, 0x01, 0x8D, 0x01, 0x0C, // start
+		0x58,             // CLI
+		0xD3, 0x00, 0xE0, 0x00, 0x21, 0x00, 0x10, // TIN $E000, $2100, $1000: 54 lines
+		0x80, 0xF7,       // back to it
+	};
+	uint8_t program[0x200];
+	memset(program, 0xEA, sizeof program);
+	memcpy(program, code, sizeof code);
+	static const uint8_t timer[] = { 0x8D, 0x03, 0x14, 0xE6, 0x00, 0x40 }; // counts in $2000
+	memcpy(program + 0x100, timer, sizeof timer);
+	program[0x180] = 0x40;
+	uint16_t const vectors[5] = { 0xE180, 0xE180, 0xE100, 0xE180, 0xE000 };
+	uint8_t* const state = malloc(pceStateSize(p));
+	struct HuC6280 last[60];
+	unsigned late = 0, different = 0;
+	for (unsigned pass = 0; pass < 2; pass++) {
+		boot(program, sizeof program, vectors, PCE_PC_ENGINE);
+		for (unsigned i = 0; i < 60; i++) {
+			if (pass) {
+				pceLoadState(p, state, pceSave(p, state));
+			}
+			pceRunFrame(p);
+			const struct HuC6280* const c = &p->s.cpu;
+			if (pass) {
+				different += c->clock != last[i].clock || c->pc != last[i].pc || c->timerAt != last[i].timerAt;
+			} else {
+				late += c->clock - c->timerAt > 3 * 1024;
+				last[i] = *c;
+			}
+		}
+	}
+	free(state);
+	check("frames that end with the timer long due (some)", late > 0, 1);
+	check("with a state put back before each: frames different", different, 0);
+}
+
 int main(void) {
 	p = calloc(1, sizeof *p);
 	if (!p) {
 		return 2;
 	}
 	interrupts();
+	lateTimer();
 	banks();
 	superGrafx();
 	printf(bad ? "%u wrong\n" : "all as documented\n", bad);
