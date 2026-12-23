@@ -69,6 +69,8 @@ of trust is the maker's manual, then a measurement on a console. What another em
   the same priority, and that with cellophane "in front" the constant colour is mixed over each layer that asks
   for it. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet: save
   states, King's second picture around a turned background, and endless scrolling.
+- King's registers, where a document and the games differ: the pages at 0F are bits 0, 4, 8 and 12 (the drive's,
+  the backgrounds', the video's and the voices'), and the addresses of backgrounds 2 and 3 are at 28 to 2B.
 - The PC-FX's sound: how loud the tones, voices and music are against each other, that the levels of 0 to 63 are
   linear, that a voice stops at its limits, and what its smoothing does between two samples. The offsets into the
   colours have 8 bits, not the 7 a document gives: the BIOS's logo has its own at 256.

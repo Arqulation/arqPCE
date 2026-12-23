@@ -129,7 +129,7 @@ static void voiceEvent(struct FxState* s, unsigned n, unsigned what) {
 static void voiceStep(struct FxState* s, unsigned n) {
 	struct FxVoice* const v = &s->voice[n];
 	const uint32_t* const r = &s->king[KING_VOICE_AT + 4 * n];
-	fxVoiceNibble(s, n, s->kram[v->at | (s->king[KING_PAGES] >> 24 & 1) << 18] >> 4 * v->nibble & 15);
+	fxVoiceNibble(s, n, s->kram[v->at | (s->king[KING_PAGES] >> 12 & 1) << 18] >> 4 * v->nibble & 15);
 	v->nibble = (v->nibble + 1) & 3;
 	if (v->nibble) {
 		return;
@@ -170,7 +170,7 @@ static void video(struct Fx* f, unsigned line) {
 		return;
 	}
 	f->videoLeft--;
-	const uint16_t* const page = s->kram + (s->king[KING_PAGES] >> 16 & 1 ? 0x40000 : 0);
+	const uint16_t* const page = s->kram + (s->king[KING_PAGES] >> 8 & 1 ? 0x40000 : 0);
 	uint8_t bytes[STRIP_BYTES];
 	for (unsigned i = 0; i < STRIP_BYTES / 2; i++) {
 		uint16_t const v = page[(f->videoAt + i) & 0x3FFFF];
@@ -419,8 +419,9 @@ static void background(const struct FxState* s, unsigned n, unsigned row, unsign
 	if (!mode || !(s->king[KING_PROGRAM_ON] & 1)) {
 		return;
 	}
-	const uint16_t* const page = s->kram + (s->king[KING_PAGES] >> 8 & 1 ? 0x40000 : 0);
-	unsigned const base = KING_ADDRESSES + (n ? 2 * n + 2 : 0);
+	const uint16_t* const page = s->kram + (s->king[KING_PAGES] >> 4 & 1 ? 0x40000 : 0);
+	static const uint8_t bases[4] = { 0, 4, 8, 10 }; // the first two have a second picture's after theirs
+	unsigned const base = KING_ADDRESSES + bases[n];
 	uint32_t const sizes = s->king[KING_SIZES + n];
 	unsigned const high = 1u << (sizes & 15), wide = 1u << (sizes >> 4 & 15);
 	unsigned const across = wide >> 3 ? wide >> 3 : 1, words = halfwords[mode];

@@ -61,8 +61,7 @@ static void command(const struct CdState* s, bool failed) {
 
 static void fault(struct Fx* f, uint32_t code, uint32_t at) {
 	static unsigned told;
-	// (TRAPs, FFA0 to FFBF, are how programs call the BIOS)
-	if ((code < 0xFFA0 || code > 0xFFBF) && told++ < 20) {
+	if (told++ < 20) {
 		printf("frame %u: exception %X at %08X, from %08X\n", frame, code, at, f->s.cpu.r[31]);
 	}
 }
