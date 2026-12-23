@@ -8,8 +8,8 @@ emulator's code.
 
 ## Status
 
-Early: version 0.1. CD-ROM² is new. With a real System Card 3.0, 101 of 102 game discs get into their game or its
-menus in two minutes of buttons pressed blindly. The other is unlicensed, and the card says it can't load it.
+Early: version 0.1. CD-ROM² is new. All of 102 game discs get into their game or its menus in two or three minutes of
+buttons pressed blindly: 101 with a real System Card 3.0, and a Games Express disc with that maker's own card.
 
 | Part | State | Checked | Not checked |
 | --- | --- | --- | --- |
@@ -56,7 +56,8 @@ Discs need a System Card, dumped from your own, in the frontend's system folder:
 | `syscard1.pce` | System Card 1.0 |
 | `gexpress.pce` | The card that Games Express's discs need |
 
-The first of these that's there is used, unless the System Card option picks another.
+The first of these that's there is used, unless the System Card option picks another. A Games Express disc takes its
+own card first, with the memory a Duo has built in.
 
 ## Options
 

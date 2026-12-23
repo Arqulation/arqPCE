@@ -21,7 +21,7 @@ bool discsIs(const char* path);
 // Opens it; the machine takes it once the System Card runs. False, with the player told why, if it can't be.
 bool discsOpen(const char* path);
 void discsClose(void);
-// A System Card from the system folder, by the option; free it. NULL, with the player told, if there's none.
-uint8_t* discsCard(size_t* size, bool* american);
-// Plugs the unit in and the disc into it
-bool discsInsert(struct Pce* p);
+// A System Card from the system folder, by the option and the disc; free it. NULL, with the player told, if there's none.
+uint8_t* discsCard(size_t* size, bool* american, bool* express);
+// Plugs the unit in and the disc into it. express: the card is the Games Express one.
+bool discsInsert(struct Pce* p, bool express);

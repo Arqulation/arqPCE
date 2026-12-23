@@ -149,6 +149,7 @@ struct Cd {
 	enum PceCdMemory memory;
 	struct PceDisc disc;
 	bool noDisc;        // the tray is open
+	bool duo;           // the 192 KiB are a Duo's own, not on a card
 	bool quick;         // a drive that finds and reads data four times as fast
 	int musicVolume, voiceVolume; // percent
 	// Told each command as the drive starts it, and again when it fails; NULL for nobody

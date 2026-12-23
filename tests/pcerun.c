@@ -7,7 +7,7 @@
 //   --frames N       how many frames (600)
 //   --model M        engine, turbografx or supergrafx
 //   --cd FILE        a disc image for the CD-ROM² unit (or none: an open tray)
-//   --card M         the unit's memory: plain, super or arcade (arcade)
+//   --card M         the unit's memory: plain, super, duo (a Duo's own) or arcade (arcade)
 //   --quick          its fast drive
 //   --cd-log         each command the drive gets, on stderr
 //   --mode M         exact, balanced or fast
@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
 	const char* wav = NULL;
 	const char* cd = NULL;
 	enum PceCdMemory card = PCE_CD_ARCADE;
-	bool quick = false, moves = false;
+	bool duo = false, quick = false, moves = false;
 	const char* tracePath = NULL;
 	struct Hold holds[256];
 	unsigned holdCount = 0;
@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
 		} else if (!strcmp(a, "--cd")) {
 			cd = v, i++;
 		} else if (!strcmp(a, "--card")) {
-			card = *v == 'p' ? PCE_CD_PLAIN : *v == 's' ? PCE_CD_SUPER : PCE_CD_ARCADE, i++;
+			duo = *v == 'd', card = *v == 'p' ? PCE_CD_PLAIN : *v == 's' || *v == 'd' ? PCE_CD_SUPER : PCE_CD_ARCADE, i++;
 		} else if (!strcmp(a, "--quick")) {
 			quick = true;
 		} else if (!strcmp(a, "--cd-log")) {
@@ -203,6 +203,7 @@ int main(int argc, char** argv) {
 		if (!pceAddCd(p, image ? &disc : NULL, card)) {
 			return 2;
 		}
+		p->cd->duo = duo;
 		p->cd->quick = quick;
 		p->cd->log = logCommand;
 	}

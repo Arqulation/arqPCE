@@ -416,9 +416,9 @@ uint8_t cdRead(struct Pce* p, int32_t now, unsigned address) {
 	struct Cd* const c = p->cd;
 	struct CdState* const s = &c->s;
 	if ((address & 0xF0) == 0xC0) {
-		// The Super System Card's mark. A Duo's own memory has one like it at $18C1, once a program opens it.
+		// The Super System Card's mark, at $18C5, or the one of a Duo's own memory, at $18C1
 		static const uint8_t mark[4] = { 0xFF, 0xAA, 0x55, 0x03 };
-		return c->memory >= PCE_CD_SUPER && (address & 12) == 4 ? mark[address & 3] : 0xFF;
+		return c->memory >= PCE_CD_SUPER && (address & 12) == (c->duo ? 0 : 4) ? mark[address & 3] : 0xFF;
 	}
 	cdRun(p, now);
 	uint8_t v = 0;

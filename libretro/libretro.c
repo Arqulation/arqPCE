@@ -51,8 +51,8 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		NULL, "system", { { "auto", "Automatic" }, { "pcengine", "PC Engine" }, { "turbografx", "TurboGrafx-16" },
 		{ "supergrafx", "SuperGrafx" }, { NULL, NULL } }, "auto" },
 	{ "arq_pce_system_card", "System Card", NULL,
-		"The card that starts a disc, from the system folder. Automatic: the newest one there. A few discs need an "
-		"older one, and the Games Express discs need their own. Applies when a game next starts.",
+		"The card that starts a disc, from the system folder. Automatic: the newest one there, or the Games "
+		"Express card for its own discs. A few discs need an older one. Applies when a game next starts.",
 		NULL, "system", { { "auto", "Automatic" }, { "3", "3.0" }, { "3u", "3.0, American" }, { "2", "2.0" }, { "2u", "2.0, American" },
 		{ "1", "1.0" }, { "gexpress", "Games Express" }, { NULL, NULL } }, "auto" },
 	{ "arq_pce_crop", "Crop Borders", NULL,
@@ -392,9 +392,9 @@ static bool loadDisc(const char* path) {
 		return false;
 	}
 	size_t size = 0;
-	bool american = false;
-	uint8_t* const card = discsCard(&size, &american);
-	bool const ok = card && pceLoad(&pce, card, size, modelFor(american ? PCE_TURBOGRAFX : PCE_PC_ENGINE)) && discsInsert(&pce);
+	bool american = false, express = false;
+	uint8_t* const card = discsCard(&size, &american, &express);
+	bool const ok = card && pceLoad(&pce, card, size, modelFor(american ? PCE_TURBOGRAFX : PCE_PC_ENGINE)) && discsInsert(&pce, express);
 	free(card);
 	if (!ok) {
 		pceUnload(&pce);

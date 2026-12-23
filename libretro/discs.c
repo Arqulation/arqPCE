@@ -174,12 +174,16 @@ void discsClose(void) {
 	discs = listed = discIndex = 0;
 }
 
-bool discsInsert(struct Pce* p) {
+bool discsInsert(struct Pce* p, bool express) {
 	static const struct OptionChoice cards[] = { { "plain", PCE_CD_PLAIN }, { "super", PCE_CD_SUPER }, { "arcade", PCE_CD_ARCADE } };
 	struct PceDisc const d = imageDisc(disc);
-	if (!pceAddCd(p, &d, (enum PceCdMemory) optionChoice(environ_cb, "arq_pce_cd_memory", cards, 3, PCE_CD_ARCADE))) {
+	enum PceCdMemory memory = (enum PceCdMemory) optionChoice(environ_cb, "arq_pce_cd_memory", cards, 3, PCE_CD_ARCADE);
+	// The Games Express card fills the slot where the others bring their memory, so what's left is a Duo's own
+	memory = express && memory == PCE_CD_ARCADE ? PCE_CD_SUPER : memory;
+	if (!pceAddCd(p, &d, memory)) {
 		return false;
 	}
+	p->cd->duo = express;
 	pce = p;
 	return true;
 }
@@ -200,14 +204,29 @@ static const struct Card {
 };
 #define CARDS (sizeof cards / sizeof *cards)
 
-uint8_t* discsCard(size_t* size, bool* american) {
+// The Games Express discs say so in the first sector of their directory
+static bool isExpress(void) {
+	uint8_t raw[2352 + 96];
+	struct PceDisc const d = imageDisc(disc);
+	if (!(d.tracks[d.first].control & 4) || d.tracks[d.first].lba + 16 >= d.end) {
+		return false;
+	}
+	d.read(d.image, d.tracks[d.first].lba + 16, raw);
+	const uint8_t* const sector = raw + 16;
+	return !memcmp(sector + 1, "CD001", 5) && !memcmp(sector + 40, "GAMES_EXPRESS", 13);
+}
+
+uint8_t* discsCard(size_t* size, bool* american, bool* express) {
 	const char* dir = NULL;
 	if (!environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &dir) || !dir) {
 		dir = ".";
 	}
 	const char* const wanted = optionValue(environ_cb, "arq_pce_system_card");
 	bool const any = !wanted || !strcmp(wanted, "auto");
-	for (unsigned i = 0; i < CARDS; i++) {
+	bool const own = any && isExpress();
+	for (unsigned k = 0; k < CARDS; k++) {
+		// The last is the Games Express card: first for its own discs
+		unsigned const i = own ? (k + CARDS - 1) % CARDS : k;
 		if (!any && strcmp(wanted, cards[i].choice)) {
 			continue;
 		}
@@ -223,6 +242,10 @@ uint8_t* discsCard(size_t* size, bool* american) {
 			fclose(f);
 			if (*size >= 0x2000 && *size <= 0x100000) {
 				*american = cards[i].american;
+				*express = i == CARDS - 1;
+				if (own && !*express) {
+					say("arqPCE: this disc needs the Games Express card, gexpress.pce, in the system folder");
+				}
 				return data;
 			}
 			free(data);
