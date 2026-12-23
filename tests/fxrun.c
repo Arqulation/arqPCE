@@ -161,7 +161,9 @@ int main(int argc, char** argv) {
 	for (unsigned i = 0; i < 32; i++) {
 		printf("%04X ", fx.s.mixer[i]);
 	}
-	printf("mixer\nking:");
+	printf("mixer\ndrive: phase %u request %u reading %u left %d at %u, wanted %d ahead %d, head due %d, king copying %u\n", fx.cd.s.phase, fx.cd.s.request, fx.cd.s.reading,
+		fx.cd.s.left, fx.cd.s.at, fx.cd.s.wanted, fx.cd.s.ahead, fx.cd.s.headAt, fx.s.copying);
+	printf("king:");
 	for (unsigned i = 0; i < 0x60; i++) {
 		printf("%s%X", i % 16 ? " " : "\n  ", fx.s.king[i]);
 	}

@@ -219,7 +219,8 @@ static void busWrite(struct Fx* f, unsigned r, uint32_t was, uint32_t v) {
 			fxDriveReset(f);
 			break;
 		}
-		if (v & ~was & 4) {
+		// The drive is number 2 on the bus: no other answers
+		if (v & ~was & 4 && s->king[KING_BUS] & 4) {
 			driveSelect(&f->cd, now);
 		}
 		driveAttention(&f->cd, now, v & 2);
@@ -283,9 +284,7 @@ uint32_t fxKingRead(struct Fx* f, unsigned a, bool wide) {
 		if (a & 2) {
 			return bus;
 		}
-		uint32_t const v = s->kingSelect | s->kingEvents | (wide ? bus << 16 : 0);
-		s->kingEvents &= ~EVENT_COPIED;
-		return v;
+		return s->kingSelect | s->kingEvents | (wide ? bus << 16 : 0);
 	}
 	unsigned const r = s->kingSelect;
 	uint32_t v;
@@ -298,6 +297,10 @@ uint32_t fxKingRead(struct Fx* f, unsigned a, bool wide) {
 		s->voiceEvents = 0;
 		s->kingEvents &= ~EVENT_VOICE;
 		return v;
+	}
+	if (r == KING_COPY) {
+		// (Not by reading the events: other interrupts' handlers do that, to put the selected register back)
+		s->kingEvents &= ~EVENT_COPIED;
 	}
 	v = r <= KING_COPY ? busRead(f, r, a & 2 && !wide) : s->king[r];
 	if ((r == 4 || r == 8) && f->unknown) {
@@ -338,6 +341,9 @@ void fxKingWrite(struct Fx* f, unsigned a, uint32_t value, bool wide) {
 	uint32_t const was = *to;
 	*to = wide ? value : a & 2 ? (*to & 0xFFFF) | value << 16 : (*to & 0xFFFF0000) | (value & 0xFFFF);
 	if (r <= KING_COPY) {
+		if (r == KING_COPY && !(*to & 2)) {
+			s->kingEvents &= ~EVENT_COPIED;
+		}
 		busWrite(f, r, was, *to);
 	} else if (r == KING_VIDEO && !(*to & 2)) {
 		s->kingEvents &= ~EVENT_RASTER;

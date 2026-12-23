@@ -546,8 +546,11 @@ static uint8_t answer(struct Cd* c, unsigned at) {
 	case 0x03:
 		return at == 0 ? 0x70 : at == 2 ? (!s->reply[0] ? 0 : s->reply[0] < BAD_COMMAND ? 2 : 5) : at == 7 ? 10 :
 			at == 12 ? (s->reply[0] == NO_DISC ? 0x3A : s->reply[0]) : 0;
-	case 0x12:
-		return at == 0 ? 5 : at == 1 ? 0x80 : at == 2 ? 2 : at == 3 ? 2 : at == 4 ? 31 : at < 8 ? 0 : ' ';
+	case 0x12: {
+		// As games that look for the console's own drive have it in their lists
+		static const uint8_t kind[8] = { 5, 0x80, 2, 0, 31 };
+		return at < 8 ? kind[at] : at < 32 ? (uint8_t) "NEC     CD-ROM DRIVE:FX "[at - 8] : ' ';
+	}
 	case 0x42: {
 		// Where the head is, from subchannel Q
 		bool const playing = s->audio == CD_PLAYING;
