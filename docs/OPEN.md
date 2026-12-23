@@ -57,6 +57,10 @@ of trust is the maker's manual, then a measurement on a console. What another em
 ## Not done
 
 - The PC-FX: a later stage (docs/PLAN.md).
+- The V810, before anything runs on it: the manual says a search for a bit leaves its address "1 bit before" the
+  one found. Taken as the bit after it in the search's direction, which is what its count of the bits left says.
+  Taking an interrupt has no clocks given (15 used, as for a TRAP), and the floating-point instructions' are ranges
+  (the middle used). A result too large keeps its exponent less 192, which is IEEE 754's rule and not the manual's.
 - CD+G, the graphics some music discs carry. The subchannels it comes in are there.
 - HuCards with other mappings.
 - The blur the HuC6260 can add between lines, and the dot it repeats when its table is touched.
