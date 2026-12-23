@@ -13,7 +13,8 @@ enum {
 	KING_COPY_LEFT, KING_COPY,
 	KING_READ_AT = 0x0C, KING_WRITE_AT = 0x0D, KING_DATA = 0x0E, KING_PAGES = 0x0F, KING_MODES = 0x10, KING_ORDER = 0x12,
 	KING_PROGRAM_AT = 0x13, KING_PROGRAM = 0x14, KING_PROGRAM_ON = 0x15, KING_ADDRESSES = 0x20, KING_SIZES = 0x2C,
-	KING_SCROLL = 0x30
+	KING_SCROLL = 0x30, KING_VIDEO = 0x40, KING_RASTER = 0x44, KING_VOICES = 0x50, KING_VOICE = 0x51, KING_VOICE_EVENTS = 0x53,
+	KING_VOICE_AT = 0x58
 };
 
 // Bits 0 to 17 of an address count halfwords in a page, 18 to 27 are what's added after each (signed), and
@@ -28,7 +29,7 @@ static uint32_t step(uint32_t* at) {
 // --- The disc drive's bus. King is its initiator, with registers like an NCR 5380's. ---
 
 enum { LINE_SELECT = 2, LINE_IN = 4, LINE_CONTROL = 8, LINE_MESSAGE = 16, LINE_REQUEST = 32, LINE_BUSY = 64, LINE_RESET = 128 };
-enum { EVENT_COPIED = 0x2000, EVENT_PHASE = 0x4000 };
+enum { EVENT_VOICE = 0x400, EVENT_RASTER = 0x800, EVENT_COPIED = 0x2000, EVENT_PHASE = 0x4000 };
 
 // This drive spins its disc up by itself
 void fxDriveReset(struct Fx* f) {
@@ -99,6 +100,62 @@ void fxKingRun(struct Fx* f, int32_t now) {
 	while ((at = driveNext(&f->cd.s)) <= now) {
 		driveEvent(&f->cd, at);
 		copy(f, at);
+	}
+}
+
+// --- Sampled sound: two voices, from King's memory. The HuC6230 decodes them. ---
+
+static void voiceStart(struct FxState* s, unsigned n) {
+	s->voice[n].at = (s->king[KING_VOICE_AT + 4 * n] << 8) & 0x3FFFF;
+	s->voice[n].nibble = 0;
+}
+
+static void voiceEvent(struct FxState* s, unsigned n, unsigned what) {
+	// what is 0 for its end and 1 for the address between, whose interrupts are bits 1 and 2
+	if (s->king[KING_VOICE + n] >> (1 + what) & 1) {
+		s->voiceEvents |= (uint8_t) (1u << (2 * n + what));
+		s->kingEvents |= EVENT_VOICE;
+	}
+}
+
+static void voiceStep(struct FxState* s, unsigned n) {
+	struct FxVoice* const v = &s->voice[n];
+	const uint32_t* const r = &s->king[KING_VOICE_AT + 4 * n];
+	v->nibble = (v->nibble + 1) & 3;
+	if (v->nibble) {
+		return;
+	}
+	bool const end = v->at == (r[1] & 0x3FFFF);
+	v->at = (v->at + 1) & 0x3FFFF;
+	if (end) {
+		if (s->king[KING_VOICE + n] & 1) {
+			voiceStart(s, n);
+		} else {
+			s->king[KING_VOICES] &= ~(1u << n);
+		}
+		voiceEvent(s, n, 0);
+	}
+	if (v->at == ((r[2] << 6) & 0x3FFFF)) {
+		voiceEvent(s, n, 1);
+	}
+}
+
+void fxKingLine(struct Fx* f, unsigned line) {
+	struct FxState* const s = &f->s;
+	if (s->king[KING_VIDEO] & 2 && line == (s->king[KING_RASTER] & 0x1FF)) {
+		s->kingEvents |= EVENT_RASTER;
+	}
+	// Two samples a line at the fastest rate, 31.47 kHz
+	unsigned const every = 1u << (s->king[KING_VOICES] >> 2 & 3);
+	for (unsigned i = 0; i < 2; i++) {
+		if (++s->voiceTicks & (every - 1)) {
+			continue;
+		}
+		for (unsigned n = 0; n < 2; n++) {
+			if (s->king[KING_VOICES] >> n & 1) {
+				voiceStep(s, n);
+			}
+		}
 	}
 }
 
@@ -187,6 +244,12 @@ uint32_t fxKingRead(struct Fx* f, unsigned a, bool wide) {
 		v = s->kram[step(&s->king[KING_READ_AT])];
 		return wide ? v | (uint32_t) s->kram[step(&s->king[KING_READ_AT])] << 16 : v;
 	}
+	if (r == KING_VOICE_EVENTS) {
+		v = s->voiceEvents;
+		s->voiceEvents = 0;
+		s->kingEvents &= ~EVENT_VOICE;
+		return v;
+	}
 	v = r <= KING_COPY ? busRead(f, r, a & 2 && !wide) : s->king[r];
 	if ((r == 4 || r == 8) && f->unknown) {
 		f->unknown(f, 0x10000 | r, v, false);
@@ -227,6 +290,14 @@ void fxKingWrite(struct Fx* f, unsigned a, uint32_t value, bool wide) {
 	*to = wide ? value : a & 2 ? (*to & 0xFFFF) | value << 16 : (*to & 0xFFFF0000) | (value & 0xFFFF);
 	if (r <= KING_COPY) {
 		busWrite(f, r, was, *to);
+	} else if (r == KING_VIDEO && !(*to & 2)) {
+		s->kingEvents &= ~EVENT_RASTER;
+	} else if (r == KING_VOICES) {
+		for (unsigned n = 0; n < 2; n++) {
+			if (*to & ~was & 1u << n) {
+				voiceStart(s, n);
+			}
+		}
 	}
 	if ((r == 4 || r == 8 || r > 0x3F) && f->unknown) {
 		f->unknown(f, 0x10000 | r, value, true);

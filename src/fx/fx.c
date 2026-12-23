@@ -25,7 +25,13 @@ static uint8_t waiting(const struct FxState* s) {
 static void updateIrq(struct Fx* f) {
 	struct FxState* const s = &f->s;
 	unsigned const active = waiting(s) & ~s->mask & 0x7F;
-	s->cpu.level = active ? (int8_t) (15 - __builtin_ctz(active)) : -1;
+	int level = -1;
+	for (unsigned n = 0; active >> n; n++) {
+		// Each source has the level its priority gives it, over 8
+		int const own = 8 + (s->priority[n >> 2] >> 3 * (n & 3) & 7);
+		level = active >> n & 1 && own > level ? own : level;
+	}
+	s->cpu.level = (int8_t) level;
 }
 
 static void setLimit(struct Fx* f) {
@@ -95,6 +101,18 @@ static void displayWrite(struct Fx* f, unsigned n, uint32_t a, uint32_t v) {
 	}
 }
 
+static uint32_t chipRead(struct Fx* f, uint32_t a) {
+	return a >> 8 == 3 ? mixerRead(f, a) & 0xFFFF : displayRead(f, a >> 8 & 1, a);
+}
+
+static void chipWrite(struct Fx* f, uint32_t a, uint32_t v) {
+	if (a >> 8 == 3) {
+		mixerWrite(f, a, (uint16_t) v);
+	} else {
+		displayWrite(f, a >> 8 & 1, a, v);
+	}
+}
+
 static uint32_t padRead(struct Fx* f, uint32_t a) {
 	struct FxPad* const p = &f->s.pad[a >> 7 & 1];
 	if (a & 0x40) {
@@ -141,11 +159,16 @@ static uint32_t portRead(struct Fx* f, uint32_t a, bool wide) {
 	uint32_t v = 0;
 	switch (a >> 8) {
 	case 0x0: v = padRead(f, a); v = wide && a & 0x40 ? s->pad[a >> 7 & 1].data : v; break;
-	case 0x3: v = mixerRead(f, a); break;
-	case 0x4: v = displayRead(f, 0, a); break;
-	case 0x5: v = displayRead(f, 1, a); break;
+	case 0x3:
+	case 0x4:
+	case 0x5:
+		// These have 16 bits, so a word is two accesses
+		v = chipRead(f, a);
+		v |= wide ? chipRead(f, a | 2) << 16 : 0;
+		break;
 	case 0x6: v = fxKingRead(f, a & 7, wide); break;
-	case 0xC: v = a == 0xC80 ? s->backupOpen : 0; break;
+	// Which register each display has selected, for an interrupt's handler to put back (a game's, disassembled)
+	case 0xC: v = a == 0xC80 ? s->backupOpen : a & 0x80 ? 0 : s->vdc[a >> 6 & 1].select; break;
 	case 0xE:
 		switch (a & 0xC0) {
 		case 0: v = waiting(s); break;
@@ -173,9 +196,14 @@ static void portWrite(struct Fx* f, uint32_t a, uint32_t v, bool wide) {
 			padWrite(f, a | 2, v >> 16);
 		}
 		break;
-	case 0x3: mixerWrite(f, a, (uint16_t) v); break;
-	case 0x4: displayWrite(f, 0, a, v); break;
-	case 0x5: displayWrite(f, 1, a, v); break;
+	case 0x3:
+	case 0x4:
+	case 0x5:
+		chipWrite(f, a, v & 0xFFFF);
+		if (wide) {
+			chipWrite(f, a | 2, v >> 16);
+		}
+		break;
 	case 0x6: fxKingWrite(f, a & 7, v, wide); break;
 	case 0xC: s->backupOpen = a == 0xC80 ? v & 3 : s->backupOpen; break;
 	case 0xE:
@@ -200,9 +228,8 @@ static uint32_t slowRead(struct Fx* f, uint32_t a, unsigned size) {
 	if (a >> 28 == 8) {
 		return portRead(f, a & 0xFFFFFF, size == 4);
 	}
-	if (a >> 29 == 5) { // the displays' chips
-		static const uint16_t port[4] = { 0x300, 0x400, 0x500, 0x600 };
-		return portRead(f, port[a >> 26 & 3] | (a & 7), size == 4);
+	if (a >> 29 == 5) { // the chips' data ports, all through
+		return portRead(f, (3 + (a >> 26 & 3)) << 8 | 4 | (a & 3), size == 4);
 	}
 	if (a >> 27 == 0x1C) {
 		return a & 1 ? 0 : s->backup[a >> 1 & (FX_BACKUP - 1)];
@@ -222,8 +249,7 @@ static void slowWrite(struct Fx* f, uint32_t a, uint32_t v, unsigned size) {
 	if (a >> 28 == 8) {
 		portWrite(f, a & 0xFFFFFF, v, size == 4);
 	} else if (a >> 29 == 5) {
-		static const uint16_t port[4] = { 0x300, 0x400, 0x500, 0x600 };
-		portWrite(f, port[a >> 26 & 3] | (a & 7), v, size == 4);
+		portWrite(f, (3 + (a >> 26 & 3)) << 8 | 4 | (a & 3), v, size == 4);
 	} else if (a >> 27 == 0x1C) {
 		if (!(a & 1) && s->backupOpen & 1) {
 			s->backup[a >> 1 & (FX_BACKUP - 1)] = (uint8_t) v;
@@ -289,6 +315,7 @@ static void startLine(struct Fx* f) {
 	for (unsigned n = 0; n < 2; n++) {
 		vdcLine(&s->vdc[n], s->lineAt, dot, s->line == lines - 3u);
 	}
+	fxKingLine(f, s->line);
 }
 
 static void happen(struct FxState* s, int32_t now) {
@@ -367,6 +394,8 @@ void fxReset(struct Fx* f) {
 	vdcReset(&s->vdc[0]);
 	vdcReset(&s->vdc[1]);
 	s->mask = 0x7F;
+	s->priority[0] = 7 | 6 << 3 | 5 << 6 | 4 << 9;
+	s->priority[1] = 3 | 2 << 3 | 1 << 6;
 	s->timerControl = 0;
 	s->timerIrq = false;
 	s->timerAt = FX_NEVER;
@@ -376,6 +405,8 @@ void fxReset(struct Fx* f) {
 	memset(s->king, 0, sizeof s->king);
 	s->kingEvents = 0;
 	s->copying = s->half = false;
+	memset(s->voice, 0, sizeof s->voice);
+	s->voiceEvents = 0;
 	fxDriveReset(f);
 }
 

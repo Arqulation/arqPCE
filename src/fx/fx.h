@@ -40,7 +40,8 @@
 #define FX_CARD 0x20000 // the external backup memory
 #define FX_KRAM 0x80000 // King's memory, in halfwords: two pages
 
-// The interrupts, as their bits in the mask at port E40; the level of each is 15 less the bit
+// The interrupts, as their bits in the mask at port E40; the level of each is 15 less the bit, until a
+// program sets another at E80 and EC0
 enum { FX_IRQ_3D, FX_IRQ_VDC_B, FX_IRQ_KING, FX_IRQ_VDC_A, FX_IRQ_PAD, FX_IRQ_EXTERNAL, FX_IRQ_TIMER };
 
 struct FxPad {
@@ -82,6 +83,12 @@ struct FxState {
 	bool half;            // of a halfword: its low byte is there
 	uint8_t low;
 	uint16_t program[16];
+	struct FxVoice {
+		uint32_t at;     // the halfword it's at
+		uint8_t nibble;  // and which four bits of it
+	} voice[2];
+	uint8_t voiceEvents; // register 53
+	uint8_t voiceTicks;
 
 	uint8_t ram[FX_RAM];
 	uint8_t backup[FX_BACKUP], card[FX_CARD];
@@ -114,5 +121,6 @@ void fxDrawLine(struct Fx* f, unsigned row);
 void fxColour(struct Fx* f, unsigned n);
 uint32_t fxKingRead(struct Fx* f, unsigned a, bool wide);
 void fxDriveReset(struct Fx* f);
+void fxKingLine(struct Fx* f, unsigned line); // at the start of each
 void fxKingRun(struct Fx* f, int32_t now); // the drive, and what it gives King
 void fxKingWrite(struct Fx* f, unsigned a, uint32_t value, bool wide);

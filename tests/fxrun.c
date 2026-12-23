@@ -106,6 +106,23 @@ int main(int argc, char** argv) {
 		printf("%04X ", fx.s.mixer[i]);
 	}
 	printf("mixer\n");
+	for (unsigned i = 0; i < 32; i++) {
+		printf("%08X ", fx.s.cpu.r[i]);
+	}
+	printf("registers, events %04X levels %04X %04X\n", fx.s.kingEvents, fx.s.priority[0], fx.s.priority[1]);
+	for (unsigned n = 0; n < 2; n++) {
+		const struct Vdc* const v = &fx.s.vdc[n];
+		printf("display %u, status %02X irq %u:", n, v->status, v->irq);
+		for (unsigned i = 0; i < 20; i++) {
+			printf(" %04X", v->reg[i]);
+		}
+		printf("\n");
+	}
+	FILE* const ram = fopen("ram.bin", "wb");
+	if (ram) {
+		fwrite(fx.s.ram, 1, sizeof fx.s.ram, ram);
+		fclose(ram);
+	}
 	if (fx.s.cpu.dead) {
 		printf("frame %u: the processor stopped at %08X, %08X\n", frame, fx.s.cpu.pc, fx.s.cpu.ecr);
 	}
