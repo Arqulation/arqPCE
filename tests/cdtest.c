@@ -254,6 +254,19 @@ static void data(void) {
 	check("the next thirty: bytes wrong", wrong, 0);
 	double const ms = (double) (passed - from) * 1000 / PCE_CLOCK;
 	near("and they come 75 a second, some read ahead already, in ms", ms, 350, 70);
+	// Part of a sector, then more reads than it has left: the System Card always drops 2048
+	readAt(DATA_AT, 1);
+	for (unsigned i = 0; i < 512; i++) {
+		waitFor(0xC8);
+		get(8);
+	}
+	waitFor(0xC8);
+	for (unsigned i = 0; i < CD_SECTOR; i++) {
+		spend(45);
+		get(8);
+	}
+	check("reads of $1808 past the data leave the status there", waitFor(0xD8), 1);
+	check("and it's good", status(), 0);
 	readAt(10, 1);
 	check("reading music as data", status(), 2);
 	check("why", sense(), 0x1D);

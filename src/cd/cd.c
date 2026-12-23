@@ -448,7 +448,9 @@ uint8_t cdRead(struct Pce* p, int32_t now, unsigned address) {
 	case 0x8:
 		if (s->phase >= CD_DATA_IN) {
 			v = s->bus;
-			if (s->request && !s->taken && !s->acknowledge) {
+			// It answers for data alone: the System Card drops the rest of a sector with 2048 reads however much
+			// is left, and then waits for the status
+			if (s->phase == CD_DATA_IN && s->request && !s->taken && !s->acknowledge) {
 				driveTake(c, now);
 			}
 		} else {
