@@ -123,6 +123,7 @@ struct Pce {
 	} rows[263];
 	uint32_t dots[263][PCE_LINE / 2 + 4];
 	uint32_t scaled[PCE_MAX_HEIGHT * PCE_MAX_WIDTH];
+	struct PsgFast psgFast;
 	int32_t limit; // the processor runs until then
 	// The last loop taken: where to, how the processor was, when, and whether anything but plain memory
 	// was read, or any was written, since

@@ -18,6 +18,7 @@
 
 static struct Psg psg;
 static struct Mixer mixer;
+static struct PsgFast fast;
 static double left[SAMPLES], right[SAMPLES];
 static unsigned bad;
 
@@ -28,13 +29,64 @@ static void check(const char* what, double got, double wanted, double within) {
 }
 
 static void set(unsigned address, uint8_t value) {
-	psgWrite(&psg, &mixer, psg.now, address, value);
+	psgWrite(&psg, &fast, &mixer, psg.now, address, value);
+}
+
+static uint32_t seed = 1;
+
+static unsigned any(unsigned n) {
+	seed ^= seed << 13;
+	seed ^= seed >> 17;
+	seed ^= seed << 5;
+	return seed % n;
+}
+
+// Very high pitches are added a sample at a time: the same registers written at the same times have to leave
+// the generator and the mixer exactly as step by step does. Returns how many blocks came out different.
+static unsigned sameFast(unsigned blocks) {
+	static struct Psg slow;
+	static struct Mixer slowMixer;
+	unsigned different = 0;
+	psgPowerOn(&psg);
+	psgPowerOn(&slow);
+	memset(&mixer, 0, sizeof mixer);
+	memset(&slowMixer, 0, sizeof slowMixer);
+	for (unsigned b = 0; b < blocks; b++) {
+		// Now and then past what the mixer holds
+		int32_t const end = (int32_t) (any(20) ? 1 + any(900) : 1100) * MIXER_PHASES + (int32_t) any(MIXER_PHASES);
+		int32_t now = psg.now;
+		for (unsigned writes = any(40); writes; writes--) {
+			now += (int32_t) any(any(4) ? 300 : 9000);
+			if (now >= end) {
+				break;
+			}
+			static const uint8_t registers[] = { 0, 0, 0, 1, 2, 2, 2, 3, 3, 4, 4, 4, 5, 6, 6, 6, 6, 7, 8, 9 };
+			unsigned const r = registers[any(sizeof registers)];
+			uint8_t value = (uint8_t) any(256);
+			value = r == 2 && any(8) ? value % 12 : r == 3 && any(8) ? 0 : r == 4 && any(3) ? value | 0x98 : value;
+			value = r == 4 && any(4) ? value & 0xBF : (r == 7 || r == 9) && any(4) ? 0 : value;
+			value = (r == 1 || r == 5) && any(3) ? value | 0xCC : value;
+			psg.centred = slow.centred = b / 50 & 1;
+			psgWrite(&psg, &fast, &mixer, now, r, value);
+			psgWrite(&slow, NULL, &slowMixer, now, r, value);
+		}
+		psgRun(&psg, &fast, &mixer, end);
+		psgRun(&slow, NULL, &slowMixer, end);
+		different += memcmp(&psg, &slow, sizeof psg) || memcmp(&mixer, &slowMixer, sizeof mixer);
+		int16_t out[2 * MIXER_ROOM];
+		unsigned const samples = (unsigned) end / MIXER_PHASES < MIXER_ROOM ? (unsigned) end / MIXER_PHASES : MIXER_ROOM;
+		mixerTake(&mixer, samples, out);
+		mixerTake(&slowMixer, samples, out);
+		psgRebase(&psg, end / MIXER_PHASES * MIXER_PHASES);
+		psgRebase(&slow, end / MIXER_PHASES * MIXER_PHASES);
+	}
+	return different;
 }
 
 static void run(void) {
 	for (unsigned n = 0; n < SAMPLES; n += 500) {
 		int16_t out[1000];
-		psgRun(&psg, &mixer, 500 * MIXER_PHASES);
+		psgRun(&psg, &fast, &mixer, 500 * MIXER_PHASES);
 		mixerTake(&mixer, 500, out);
 		psgRebase(&psg, 500 * MIXER_PHASES);
 		for (unsigned i = 0; i < 500; i++) {
@@ -151,9 +203,9 @@ int main(void) {
 	for (unsigned n = 0; n < SAMPLES; n += 500) {
 		int16_t out[1000];
 		for (unsigned i = 0; i < 10; i++) {
-			psgWrite(&psg, &mixer, (int32_t) (i * 50 * MIXER_PHASES), 6, i & 1 ? 31 : 0);
+			psgWrite(&psg, &fast, &mixer, (int32_t) (i * 50 * MIXER_PHASES), 6, i & 1 ? 31 : 0);
 		}
-		psgRun(&psg, &mixer, 500 * MIXER_PHASES);
+		psgRun(&psg, &fast, &mixer, 500 * MIXER_PHASES);
 		mixerTake(&mixer, 500, out);
 		psgRebase(&psg, 500 * MIXER_PHASES);
 		for (unsigned i = 0; i < 500; i++) {
@@ -193,6 +245,7 @@ int main(void) {
 		double const hz = CLOCK / 32 / (600 + (8 << (2 * (control - 1))));
 		check("pitch bend, in Hz", pitch(left, hz), hz, hz * 0.002);
 	}
+	check("blocks that very high pitches make different", sameFast(5000), 0, 0);
 	printf(bad ? "%u wrong\n" : "all as the manual has it\n", bad);
 	return bad != 0;
 }

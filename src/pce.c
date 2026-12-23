@@ -83,7 +83,7 @@ static void takeSound(struct Pce* p, int32_t now) {
 		cdUpTo(p, now);
 	}
 	int32_t const end = now + s->soundOffset;
-	psgRun(&s->psg, &s->mixer, end / 6 > s->psg.now ? end / 6 : s->psg.now);
+	psgRun(&s->psg, &p->psgFast, &s->mixer, end / 6 > s->psg.now ? end / 6 : s->psg.now);
 	unsigned const frames = (unsigned) end / PCE_SAMPLE;
 	unsigned const room = PCE_SOUND_FRAMES - p->soundFrames;
 	int16_t lost[2 * MIXER_ROOM];

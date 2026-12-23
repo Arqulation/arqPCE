@@ -33,9 +33,24 @@ struct Psg {
 	int32_t now;
 };
 
+// Programs leave channels on at pitches far above hearing, millions of steps a second. What such a channel adds
+// to the mixer over a whole sample depends only on its waveform, its period and where in both the sample starts,
+// so each case is worked out once and kept here. It isn't part of the state, and any contents are safe: what it
+// was made for is kept with it.
+#define PSG_FAST_PERIOD 8
+struct PsgFast {
+	struct {
+		uint8_t wave[32];
+		int32_t period; // 0: nothing made yet
+		uint64_t made[PSG_FAST_PERIOD * 32 / 64];
+		int32_t sample[PSG_FAST_PERIOD * 32][MIXER_TAPS];
+	} channel[6];
+};
+
 void psgPowerOn(struct Psg* p);
-void psgRun(struct Psg* p, struct Mixer* m, int32_t now);
-void psgWrite(struct Psg* p, struct Mixer* m, int32_t now, unsigned address, uint8_t value);
+// fast may be NULL: the sound is the same, but takes longer
+void psgRun(struct Psg* p, struct PsgFast* fast, struct Mixer* m, int32_t now);
+void psgWrite(struct Psg* p, struct PsgFast* fast, struct Mixer* m, int32_t now, unsigned address, uint8_t value);
 // A new block of the mixer's starts, by later than the last
 void psgRebase(struct Psg* p, int32_t by);
 void psgLoaded(struct Psg* p);

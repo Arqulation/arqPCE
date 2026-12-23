@@ -54,7 +54,7 @@ static inline void loop(struct Pce* p, struct HuC6280* c) {
 }
 
 static void psg(struct Pce* p, int32_t now, unsigned r, uint8_t v) {
-	psgWrite(&p->s.psg, &p->s.mixer, (now + p->s.soundOffset) / 6, r, v);
+	psgWrite(&p->s.psg, &p->psgFast, &p->s.mixer, (now + p->s.soundOffset) / 6, r, v);
 }
 
 #define HUC6280_NAME(x) cpu##x

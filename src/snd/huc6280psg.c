@@ -103,7 +103,88 @@ static inline void step(struct Psg* p, struct Mixer* m, unsigned n) {
 	output(p, m, n, at);
 }
 
-void psgRun(struct Psg* p, struct Mixer* m, int32_t now) {
+// Whole samples of a channel at a very high pitch, each added in one go. The sums are the same as step by step's.
+static void wholeSamples(struct Psg* p, struct PsgFast* fast, struct Mixer* m, unsigned n, int32_t now) {
+	struct PsgChannel* const c = &p->channel[n];
+	int32_t const each = c->period;
+	if (fast->channel[n].period != each || memcmp(fast->channel[n].wave, c->wave, sizeof c->wave)) {
+		fast->channel[n].period = each;
+		memcpy(fast->channel[n].wave, c->wave, sizeof c->wave);
+		memset(fast->channel[n].made, 0, sizeof fast->channel[n].made);
+	}
+	uint8_t const level = c->control & 31;
+	uint32_t const left = (uint32_t) gain(p->balance >> 4, c->balance >> 4, level);
+	uint32_t const right = (uint32_t) gain(p->balance & 15, c->balance & 15, level);
+	int32_t sample = c->next / MIXER_PHASES;
+	int32_t within = c->next % MIXER_PHASES;
+	int32_t const end = now / MIXER_PHASES < MIXER_ROOM ? now / MIXER_PHASES : MIXER_ROOM;
+	unsigned index = c->index;
+	for (; sample < end; sample++) {
+		unsigned const which = index * (unsigned) each + (unsigned) within;
+		int32_t* const sums = fast->channel[n].sample[which];
+		if (!(fast->channel[n].made[which / 64] >> which % 64 & 1)) {
+			fast->channel[n].made[which / 64] |= UINT64_C(1) << which % 64;
+			memset(sums, 0, sizeof fast->channel[n].sample[which]);
+			unsigned from = index;
+			for (int32_t t = within; t < MIXER_PHASES; t += each) {
+				unsigned const to = (from + 1) & 31;
+				int32_t const change = 2 * (c->wave[to] - c->wave[from]);
+				for (unsigned i = 0; i < MIXER_TAPS; i++) {
+					sums[i] += mixerStep[t][i] * change;
+				}
+				from = to;
+			}
+		}
+		int32_t* const l = m->left + sample;
+		int32_t* const r = m->right + sample;
+		for (unsigned i = 0; i < MIXER_TAPS; i++) {
+			l[i] = (int32_t) ((uint32_t) l[i] + (uint32_t) sums[i] * left);
+			r[i] = (int32_t) ((uint32_t) r[i] + (uint32_t) sums[i] * right);
+		}
+		int32_t const count = (MIXER_PHASES - within + each - 1) / each;
+		index = (index + (unsigned) count) & 31;
+		within += count * each - MIXER_PHASES;
+	}
+	c->index = (uint8_t) index;
+	c->next = sample * MIXER_PHASES + within;
+	int32_t const v = p->centred ? 2 * c->wave[index] - 31 : 2 * c->wave[index];
+	c->left = v * (int32_t) left;
+	c->right = v * (int32_t) right;
+}
+
+static void runChannel(struct Psg* p, struct PsgFast* fast, struct Mixer* m, unsigned n, int32_t now) {
+	struct PsgChannel* const c = &p->channel[n];
+	if (c->next >= now) {
+		return;
+	}
+	// The first step always goes by itself: from then on, what the channel gives is what its registers say
+	step(p, m, n);
+	if (fast && c->next < now && !noisy(p, n)) {
+		int32_t const each = period(p, n);
+		uint8_t const level = c->control & 31;
+		if (!gain(p->balance >> 4, c->balance >> 4, level) && !gain(p->balance & 15, c->balance & 15, level)) {
+			int32_t const count = (now - c->next + each - 1) / each;
+			c->index = (uint8_t) ((c->index + count) & 31);
+			c->next += count * each;
+			return;
+		}
+		if (each <= PSG_FAST_PERIOD && c->next >= 0) {
+			// Up to the next sample's start, then whole ones
+			int32_t const start = (c->next / MIXER_PHASES + 1) * MIXER_PHASES;
+			while (c->next < start && c->next < now) {
+				step(p, m, n);
+			}
+			if (c->next >= start && c->next / MIXER_PHASES < now / MIXER_PHASES && c->next / MIXER_PHASES < MIXER_ROOM) {
+				wholeSamples(p, fast, m, n, now);
+			}
+		}
+	}
+	while (c->next < now) {
+		step(p, m, n);
+	}
+}
+
+void psgRun(struct Psg* p, struct PsgFast* fast, struct Mixer* m, int32_t now) {
 	unsigned first = 0;
 	if (bent(p)) {
 		// These two go together, since one bends the other
@@ -117,15 +198,13 @@ void psgRun(struct Psg* p, struct Mixer* m, int32_t now) {
 		first = 2;
 	}
 	for (unsigned n = first; n < 6; n++) {
-		while (p->channel[n].next < now) {
-			step(p, m, n);
-		}
+		runChannel(p, fast, m, n, now);
 	}
 	p->now = now;
 }
 
-void psgWrite(struct Psg* p, struct Mixer* m, int32_t now, unsigned address, uint8_t value) {
-	psgRun(p, m, now);
+void psgWrite(struct Psg* p, struct PsgFast* fast, struct Mixer* m, int32_t now, unsigned address, uint8_t value) {
+	psgRun(p, fast, m, now);
 	unsigned const n = p->select;
 	struct PsgChannel* const c = n < 6 ? &p->channel[n] : NULL;
 	switch (address) {
