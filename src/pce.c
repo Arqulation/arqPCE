@@ -251,6 +251,12 @@ void pceIoWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t value) {
 			pceMap(p);
 		} else if (p->s.backupOpen && a >> 11 == BACKUP_AT >> 11) {
 			p->s.backup[a & 0x7FF] = value;
+		} else if (p->romBanks == 0x40 && a >> 15 == 0x80000 >> 15) {
+			// Where a 512 KiB card's program would repeat, one card has memory. Nothing in a dump says so,
+			// but no other card writes there.
+			p->s.cardRamOn = true;
+			p->s.cardRam[a & (PCE_CARD_RAM - 1)] = value;
+			pceMap(p);
 		}
 		return;
 	}
@@ -307,8 +313,8 @@ void pceMap(struct Pce* p) {
 			bank = i < 0x40 ? i : 0x40 + 0x40 * s->bank + (i & 0x3F);
 			bank = bank < n ? bank : bank % n;
 		} else if (n == 0x30) {
-			// 384 KiB: a 256 KiB chip, then a 128 KiB one from the middle on
-			bank = i < 0x40 ? i & 0x1F : 0x20 + (i & 0xF);
+			// 384 KiB: a 256 KiB chip, then a 128 KiB one, which is there again from the middle on
+			bank = i < 0x30 ? i : i < 0x40 ? i & 0x1F : 0x20 + (i & 0xF);
 		} else if (n == 0x60) {
 			// 768 KiB: 512 and 256
 			bank = i < 0x40 ? i : 0x40 + (i & 0x1F);
@@ -316,6 +322,9 @@ void pceMap(struct Pce* p) {
 			bank = i % n;
 		}
 		p->read[i] = p->rom + (size_t) bank * 0x2000;
+	}
+	for (unsigned i = 0; i < 4 && s->cardRamOn; i++) {
+		p->read[0x40 + i] = p->write[0x40 + i] = s->cardRam + i * 0x2000;
 	}
 	for (unsigned i = 0; i < 4; i++) {
 		p->read[0xF8 + i] = p->write[0xF8 + i] = s->ram + (second(p) ? i * 0x2000 : 0);
@@ -497,7 +506,7 @@ void pceRunFrame(struct Pce* p) {
 // --- States ---
 
 #define STATE_MAGIC 0x45435041 // "APCE"
-#define STATE_VERSION 1
+#define STATE_VERSION 2
 
 struct StateHeader {
 	uint32_t magic, version, model, size;
@@ -580,6 +589,8 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	flag(&s->longFrame);
 	flag(&s->storeSecond);
 	flag(&s->backupOpen);
+	flag(&s->cardRamOn);
+	s->cardRamOn &= p->romBanks == 0x40;
 	flag(&s->psg.centred);
 	s->psg.centred = centred;
 	// States are made between frames, where the line starts at 0 and the processor is at most an

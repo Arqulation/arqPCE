@@ -39,6 +39,7 @@ enum {
 #define PCE_SOUND_RATE (PCE_CLOCK / PCE_SAMPLE)
 #define PCE_PLAYERS 5
 #define PCE_RAM 0x8000
+#define PCE_CARD_RAM 0x8000
 #define PCE_BACKUP 0x800
 #define PCE_MAX_WIDTH 1130
 #define PCE_MAX_HEIGHT 242
@@ -77,6 +78,8 @@ struct PceState {
 
 	uint8_t bank; // the 512 KiB of a big HuCard shown in its second half
 	bool backupOpen;
+	bool cardRamOn; // the HuCard has memory of its own, in banks $40 to $43
+	uint8_t cardRam[PCE_CARD_RAM];
 	uint8_t ram[PCE_RAM];
 	uint8_t backup[PCE_BACKUP];
 	struct Vdc vdc[2];

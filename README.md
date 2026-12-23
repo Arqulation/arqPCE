@@ -61,7 +61,7 @@ The first of these that's there is used, unless the System Card option picks ano
 
 - **System**: Mode, Console and System Card. Exact does everything when the console does. Balanced draws the picture a
   line at a time. Fast also counts the processor's time an instruction at a time, and leaves out its waits
-  for the display. States load in any of them. Some American games run only with Console set to TurboGrafx-16.
+  for the display. States load in any of them. Nearly all American games refuse to run with Console set to PC Engine; Automatic plays both.
 - **Video**: Crop Borders.
 - **Audio**: Sound Chip, the first consoles' HuC6280 or the later HuC6280A. CD Volume and ADPCM Volume.
 - **Input**: Multitap and Mouse Speed. Each player's controller is picked in the frontend: a two-button pad, a

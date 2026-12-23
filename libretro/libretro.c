@@ -45,8 +45,9 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		NULL, "system", { { "exact", "Exact" }, { "balanced", "Balanced" }, { "fast", "Fast" }, { NULL, NULL } },
 		"exact" },
 	{ "arq_pce_model", "Console", NULL,
-		"Which console plays the game. Automatic: a SuperGrafx for .sgx files, and otherwise a PC Engine. Some "
-		"American games run only on a TurboGrafx-16. Applies on Restart.",
+		"Which console plays the game. Automatic: a SuperGrafx for .sgx files, and otherwise a "
+		"TurboGrafx-16, which plays Japanese games too. Nearly all American games refuse to run on a PC Engine. "
+		"Applies on Restart.",
 		NULL, "system", { { "auto", "Automatic" }, { "pcengine", "PC Engine" }, { "turbografx", "TurboGrafx-16" },
 		{ "supergrafx", "SuperGrafx" }, { NULL, NULL } }, "auto" },
 	{ "arq_pce_system_card", "System Card", NULL,
@@ -427,7 +428,7 @@ static bool loadCard(const struct retro_game_info* game) {
 		}
 		data = own;
 	}
-	bool const ok = data && pceLoad(&pce, data, size, modelFor(super ? PCE_SUPERGRAFX : PCE_PC_ENGINE));
+	bool const ok = data && pceLoad(&pce, data, size, modelFor(super ? PCE_SUPERGRAFX : PCE_TURBOGRAFX));
 	free(own);
 	if (!ok) {
 		say("arqPCE: this game couldn't be read");

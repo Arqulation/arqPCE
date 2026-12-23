@@ -57,5 +57,5 @@ of trust is the maker's manual, then a measurement on a console. What another em
 
 - The PC-FX: a later stage (docs/PLAN.md).
 - CD+G, the graphics some music discs carry. The subchannels it comes in are there.
-- A HuCard with memory of its own beside the program (one game's), and cards with other mappings.
+- HuCards with other mappings.
 - The blur the HuC6260 can add between lines, and the dot it repeats when its table is touched.

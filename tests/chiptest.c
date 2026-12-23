@@ -130,7 +130,7 @@ static void banks(void) {
 	// Each bank's first byte is its number
 	static const struct { unsigned banks, bank, wanted; } cases[] = {
 		{ 0x20, 0x21, 0x01 }, { 0x20, 0x7F, 0x1F },
-		{ 0x30, 0x1F, 0x1F }, { 0x30, 0x20, 0x00 }, { 0x30, 0x40, 0x20 }, { 0x30, 0x50, 0x20 },
+		{ 0x30, 0x1F, 0x1F }, { 0x30, 0x20, 0x20 }, { 0x30, 0x30, 0x10 }, { 0x30, 0x40, 0x20 }, { 0x30, 0x50, 0x20 },
 		{ 0x40, 0x40, 0x00 }, { 0x60, 0x3F, 0x3F }, { 0x60, 0x40, 0x40 }, { 0x60, 0x60, 0x40 },
 		{ 0x80, 0x7F, 0x7F },
 	};
@@ -145,6 +145,18 @@ static void banks(void) {
 		wrong += p->read[cases[i].bank][0] != cases[i].wanted;
 	}
 	check("banks not where they repeat", (long) wrong, 0);
+	// Memory on a 512 KiB card: a write is what shows it's there
+	memset(card, 0xEA, sizeof card);
+	card[0x1FFF] = 0xE0;
+	pceLoad(p, card, 0x40 * 0x2000, PCE_PC_ENGINE);
+	check("no memory on the card before a write", p->read[0x43][5], 0xEA);
+	pceIoWrite(p, &p->s.cpu, 0x43 << 13 | 5, 0x5A);
+	check("and after it", p->read[0x43][5] << 8 | p->read[0x43][6], 0x5A00);
+	static uint8_t state[sizeof(struct PceState) + 64];
+	size_t const size = pceSave(p, state);
+	p->write[0x43][5] = 1;
+	pceReset(p);
+	check("a state keeps it", pceLoadState(p, state, size) ? p->read[0x43][5] : -1, 0x5A);
 	// Reversed: the reset vector's $E0 reads as $07
 	memset(card, 0, 0x2000);
 	card[0] = 0x2B;
