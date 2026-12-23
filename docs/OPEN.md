@@ -64,3 +64,7 @@ of trust is the maker's manual, then a measurement on a console. What another em
 - CD+G, the graphics some music discs carry. The subchannels it comes in are there.
 - HuCards with other mappings.
 - The blur the HuC6260 can add between lines, and the dot it repeats when its table is touched.
+- The PC-FX, whose BIOS reaches its menu: that the second HuC6270 is in front of the first is inferred from that
+  menu. Guesses: the clocks that memory takes, how long a controller's transfer takes, that a BAT or CG address
+  counts 1024 halfwords. Not there yet: colours mixed with those behind (cellophane), King's rotation, the
+  HuC6271, sound, and the disc.

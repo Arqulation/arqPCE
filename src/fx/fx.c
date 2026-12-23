@@ -1,0 +1,385 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+
+// The PC-FX: its bus, and what happens when
+
+#include "fx.h"
+
+#include <string.h>
+
+#define FX_NEVER INT32_MAX
+#define TOP 22 // the picture's first line
+#define TIMER_STEP 15
+#define PAD_TIME 2600 // a pad's 32 bits: about 120 microseconds, a guess
+
+static void lineTo(struct Fx* f, int32_t now);
+
+// --- Interrupts ---
+
+static uint8_t waiting(const struct FxState* s) {
+	return (uint8_t) (s->vdc[1].irq << FX_IRQ_VDC_B | s->vdc[0].irq << FX_IRQ_VDC_A | (s->pad[0].done || s->pad[1].done) << FX_IRQ_PAD |
+		s->timerIrq << FX_IRQ_TIMER);
+}
+
+static void updateIrq(struct Fx* f) {
+	struct FxState* const s = &f->s;
+	unsigned const active = waiting(s) & ~s->mask & 0x7F;
+	s->cpu.level = active ? (int8_t) (15 - __builtin_ctz(active)) : -1;
+}
+
+static void setLimit(struct Fx* f) {
+	const struct FxState* const s = &f->s;
+	int32_t limit = s->lineAt + FX_LINE;
+	limit = s->vdc[0].next < limit ? s->vdc[0].next : limit;
+	limit = s->vdc[1].next < limit ? s->vdc[1].next : limit;
+	limit = s->timerAt < limit ? s->timerAt : limit;
+	for (unsigned n = 0; n < 2; n++) {
+		limit = s->pad[n].busy && s->pad[n].at < limit ? s->pad[n].at : limit;
+	}
+	f->limit = s->frameDone ? INT32_MIN : limit;
+}
+
+static void catchUp(struct Fx* f) {
+	lineTo(f, f->s.cpu.clock);
+	updateIrq(f);
+	setLimit(f);
+}
+
+// --- Ports ---
+
+static void unknown(struct Fx* f, uint32_t a, uint32_t v, bool write) {
+	if (f->unknown) {
+		f->unknown(f, a, v, write);
+	}
+}
+
+static uint32_t mixerRead(struct Fx* f, uint32_t a) {
+	struct FxState* const s = &f->s;
+	if (!(a & 4)) {
+		bool const shown = s->line >= TOP && s->line < TOP + FX_HEIGHT && s->cpu.clock - s->lineAt >= 268 && s->cpu.clock - s->lineAt < 1292;
+		return s->mixerSelect | s->line << 5 | shown << 15;
+	}
+	return s->mixerSelect == 2 ? s->colours[s->colourAddress++ & 511] : s->mixer[s->mixerSelect];
+}
+
+static void mixerWrite(struct Fx* f, uint32_t a, uint16_t v) {
+	struct FxState* const s = &f->s;
+	if (!(a & 4)) {
+		s->mixerSelect = v & 31;
+		return;
+	}
+	s->mixer[s->mixerSelect] = v;
+	if (s->mixerSelect == 1) {
+		s->colourAddress = v & 511;
+	} else if (s->mixerSelect == 2) {
+		s->colours[s->colourAddress] = v;
+		fxColour(f, s->colourAddress);
+		s->colourAddress = (s->colourAddress + 1) & 511;
+	}
+}
+
+static uint32_t displayRead(struct Fx* f, unsigned n, uint32_t a) {
+	struct FxState* const s = &f->s;
+	uint32_t const lo = vdcRead(&s->vdc[n], &s->cpu.clock, a >> 1 & 2);
+	return lo | (uint32_t) vdcRead(&s->vdc[n], &s->cpu.clock, (a >> 1 & 2) + 1) << 8;
+}
+
+static void displayWrite(struct Fx* f, unsigned n, uint32_t a, uint32_t v) {
+	struct FxState* const s = &f->s;
+	vdcWrite(&s->vdc[n], &s->cpu.clock, a >> 1 & 2, (uint8_t) v);
+	if (a & 4) {
+		vdcWrite(&s->vdc[n], &s->cpu.clock, 3, (uint8_t) (v >> 8));
+	}
+}
+
+static uint32_t padRead(struct Fx* f, uint32_t a) {
+	struct FxPad* const p = &f->s.pad[a >> 7 & 1];
+	if (a & 0x40) {
+		return a & 2 ? p->data >> 16 : p->data;
+	}
+	uint32_t const v = (uint32_t) (p->control & 6) | p->busy | p->done << 3;
+	p->done = false;
+	return v;
+}
+
+static void padWrite(struct Fx* f, uint32_t a, uint32_t v) {
+	struct FxPad* const p = &f->s.pad[a >> 7 & 1];
+	if (a & 0x40) {
+		p->data = a & 2 ? (p->data & 0xFFFF) | v << 16 : v;
+		return;
+	}
+	p->control = v & 7;
+	if (v & 1 && !p->busy) {
+		p->busy = true;
+		p->at = f->s.cpu.clock + PAD_TIME;
+	}
+}
+
+static uint32_t timerCount(const struct FxState* s) {
+	return s->timerAt == FX_NEVER ? s->timerPeriod : (uint32_t) (s->timerAt - s->cpu.clock) / TIMER_STEP;
+}
+
+static void timerWrite(struct FxState* s, uint32_t a, uint32_t v) {
+	if ((a & 0xC0) == 0x80) {
+		s->timerPeriod = (uint16_t) v;
+	} else if (!(a & 0xC0)) {
+		bool const was = s->timerControl & 2, on = v & 2;
+		s->timerControl = v & 7;
+		s->timerIrq &= v >> 2 & 1;
+		if (on != was) {
+			s->timerAt = on ? s->cpu.clock + (s->timerPeriod ? s->timerPeriod : 0x10000) * TIMER_STEP : FX_NEVER;
+		}
+	}
+}
+
+static uint32_t portRead(struct Fx* f, uint32_t a, bool wide) {
+	struct FxState* const s = &f->s;
+	catchUp(f);
+	uint32_t v = 0;
+	switch (a >> 8) {
+	case 0x0: v = padRead(f, a); v = wide && a & 0x40 ? s->pad[a >> 7 & 1].data : v; break;
+	case 0x3: v = mixerRead(f, a); break;
+	case 0x4: v = displayRead(f, 0, a); break;
+	case 0x5: v = displayRead(f, 1, a); break;
+	case 0x6: v = fxKingRead(f, a & 7, wide); break;
+	case 0xC: v = a == 0xC80 ? s->backupOpen : 0; break;
+	case 0xE:
+		switch (a & 0xC0) {
+		case 0: v = waiting(s); break;
+		case 0x40: v = s->mask; break;
+		default: v = s->priority[a >> 6 & 1]; break;
+		}
+		break;
+	case 0xF:
+		v = (a & 0xC0) == 0xC0 ? timerCount(s) : (a & 0xC0) == 0x80 ? s->timerPeriod : (uint32_t) (s->timerControl & 3) | s->timerIrq << 2;
+		break;
+	default: unknown(f, a, 0, false); break;
+	}
+	updateIrq(f);
+	setLimit(f);
+	return v;
+}
+
+static void portWrite(struct Fx* f, uint32_t a, uint32_t v, bool wide) {
+	struct FxState* const s = &f->s;
+	catchUp(f);
+	switch (a >> 8) {
+	case 0x0:
+		padWrite(f, a, wide ? v & 0xFFFF : v);
+		if (wide && a & 0x40) {
+			padWrite(f, a | 2, v >> 16);
+		}
+		break;
+	case 0x3: mixerWrite(f, a, (uint16_t) v); break;
+	case 0x4: displayWrite(f, 0, a, v); break;
+	case 0x5: displayWrite(f, 1, a, v); break;
+	case 0x6: fxKingWrite(f, a & 7, v, wide); break;
+	case 0xC: s->backupOpen = a == 0xC80 ? v & 3 : s->backupOpen; break;
+	case 0xE:
+		if ((a & 0xC0) == 0x40) {
+			s->mask = v & 0x7F;
+		} else if (a & 0x80) {
+			s->priority[a >> 6 & 1] = (uint16_t) v;
+		}
+		break;
+	case 0xF: timerWrite(s, a, v); break;
+	default: unknown(f, a, v, true); break;
+	}
+	updateIrq(f);
+	setLimit(f);
+}
+
+// --- Memory ---
+
+// What isn't RAM or the BIOS. size is 1, 2 or 4.
+static uint32_t slowRead(struct Fx* f, uint32_t a, unsigned size) {
+	struct FxState* const s = &f->s;
+	if (a >> 28 == 8) {
+		return portRead(f, a & 0xFFFFFF, size == 4);
+	}
+	if (a >> 29 == 5) { // the displays' chips
+		static const uint16_t port[4] = { 0x300, 0x400, 0x500, 0x600 };
+		return portRead(f, port[a >> 26 & 3] | (a & 7), size == 4);
+	}
+	if (a >> 27 == 0x1C) {
+		return a & 1 ? 0 : s->backup[a >> 1 & (FX_BACKUP - 1)];
+	}
+	if (a >> 24 == 0xE8) {
+		return a & 1 ? 0 : s->card[a >> 1 & (FX_CARD - 1)];
+	}
+	if (a >> 24 == 0xEA) {
+		return 1; // the battery is good
+	}
+	unknown(f, a, 0, false);
+	return 0;
+}
+
+static void slowWrite(struct Fx* f, uint32_t a, uint32_t v, unsigned size) {
+	struct FxState* const s = &f->s;
+	if (a >> 28 == 8) {
+		portWrite(f, a & 0xFFFFFF, v, size == 4);
+	} else if (a >> 29 == 5) {
+		static const uint16_t port[4] = { 0x300, 0x400, 0x500, 0x600 };
+		portWrite(f, port[a >> 26 & 3] | (a & 7), v, size == 4);
+	} else if (a >> 27 == 0x1C) {
+		if (!(a & 1) && s->backupOpen & 1) {
+			s->backup[a >> 1 & (FX_BACKUP - 1)] = (uint8_t) v;
+		}
+	} else if (a >> 24 == 0xE8) {
+		if (!(a & 1) && s->backupOpen & 2) {
+			s->card[a >> 1 & (FX_CARD - 1)] = (uint8_t) v;
+		}
+	} else {
+		unknown(f, a, v, true);
+	}
+}
+
+#define ACCESS(bits, type) \
+	static inline uint32_t ld##bits(struct Fx* f, uint32_t a) { \
+		type v; \
+		if (__builtin_expect(a < FX_RAM, 1)) { \
+			memcpy(&v, f->s.ram + a, sizeof v); \
+			return v; \
+		} \
+		if (a >= 0xFFF00000) { \
+			memcpy(&v, f->bios + (a & (FX_BIOS - 1)), sizeof v); \
+			return v; \
+		} \
+		return (type) slowRead(f, a, sizeof v); \
+	} \
+	static inline void st##bits(struct Fx* f, uint32_t a, uint32_t value) { \
+		type const v = (type) value; \
+		if (__builtin_expect(a < FX_RAM, 1)) { \
+			memcpy(f->s.ram + a, &v, sizeof v); \
+		} else { \
+			slowWrite(f, a, v, sizeof v); \
+		} \
+	}
+ACCESS(8, uint8_t)
+ACCESS(16, uint16_t)
+ACCESS(32, uint32_t)
+
+#define V810_NAME(x) fxCpu##x
+#define V810_BUS struct Fx
+#define V810_FETCH(m, c, a) ld16(m, a)
+#define V810_LD8(m, c, a) ld8(m, a)
+#define V810_LD16(m, c, a) ld16(m, a)
+#define V810_LD32(m, c, a) ld32(m, a)
+#define V810_ST8(m, c, a, v) st8(m, a, v)
+#define V810_ST16(m, c, a, v) st16(m, a, v)
+#define V810_ST32(m, c, a, v) st32(m, a, v)
+#define V810_IN8(m, c, a) (portRead(m, a, false) & 0xFF)
+#define V810_IN16(m, c, a) (portRead(m, a, false) & 0xFFFF)
+#define V810_IN32(m, c, a) portRead(m, a, true)
+#define V810_OUT8(m, c, a, v) portWrite(m, a, (v) & 0xFF, false)
+#define V810_OUT16(m, c, a, v) portWrite(m, a, (v) & 0xFFFF, false)
+#define V810_OUT32(m, c, a, v) portWrite(m, a, v, true)
+#define V810_MISS(m, c, a) 3 // a guess
+#include "../cpu/v810.inc"
+
+// --- Time ---
+
+static void startLine(struct Fx* f) {
+	struct FxState* const s = &f->s;
+	unsigned const lines = s->longFrame ? 263 : 262;
+	uint8_t const dot = s->mixer[0] & 8 ? 3 : 4;
+	for (unsigned n = 0; n < 2; n++) {
+		vdcLine(&s->vdc[n], s->lineAt, dot, s->line == lines - 3u);
+	}
+}
+
+static void happen(struct FxState* s, int32_t now) {
+	vdcRun(&s->vdc[0], now);
+	vdcRun(&s->vdc[1], now);
+	while (s->timerAt <= now) {
+		s->timerAt += (s->timerPeriod ? s->timerPeriod : 0x10000) * TIMER_STEP;
+		s->timerIrq |= s->timerControl & 1;
+	}
+}
+
+static void lineTo(struct Fx* f, int32_t now) {
+	struct FxState* const s = &f->s;
+	while (now - s->lineAt >= FX_LINE) {
+		happen(s, s->lineAt + FX_LINE);
+		if (s->line >= TOP && s->line < TOP + FX_HEIGHT) {
+			fxDrawLine(f, s->line - TOP);
+		}
+		s->lineAt += FX_LINE;
+		s->line++;
+		if (s->line >= (s->longFrame ? 263 : 262)) {
+			s->line = 0;
+			s->longFrame = !(s->mixer[0] & 3);
+			s->frameDone = true;
+		}
+		startLine(f);
+	}
+	happen(s, now);
+	for (unsigned n = 0; n < 2; n++) {
+		struct FxPad* const p = &s->pad[n];
+		if (p->busy && p->at <= now) {
+			p->busy = false;
+			p->done = true;
+			if (p->control & 4) {
+				p->data = 0xF0000000 | f->buttons[n];
+			}
+		}
+	}
+}
+
+void fxRunFrame(struct Fx* f) {
+	struct FxState* const s = &f->s;
+	s->frameDone = false;
+	updateIrq(f);
+	setLimit(f);
+	while (!s->frameDone) {
+		while (s->cpu.clock < f->limit) {
+			fxCpuStep(f, &s->cpu);
+			if (s->cpu.halted && s->cpu.level < 0 && s->cpu.clock < f->limit) {
+				s->cpu.clock = f->limit;
+			}
+		}
+		catchUp(f);
+	}
+	f->height = FX_HEIGHT;
+	// The clock starts again from 0 where the frame ended
+	int32_t const end = s->lineAt;
+	s->cpu.clock -= end;
+	s->timerAt -= s->timerAt == FX_NEVER ? 0 : end;
+	vdcRebase(&s->vdc[0], end);
+	vdcRebase(&s->vdc[1], end);
+	s->pad[0].at -= end;
+	s->pad[1].at -= end;
+	s->lineAt = 0;
+}
+
+void fxReset(struct Fx* f) {
+	struct FxState* const s = &f->s;
+	fxCpuReset(&s->cpu);
+	vdcReset(&s->vdc[0]);
+	vdcReset(&s->vdc[1]);
+	s->mask = 0x7F;
+	s->timerControl = 0;
+	s->timerIrq = false;
+	s->timerAt = FX_NEVER;
+	s->backupOpen = 0;
+	memset(s->pad, 0, sizeof s->pad);
+	memset(s->mixer, 0, sizeof s->mixer);
+	memset(s->king, 0, sizeof s->king);
+}
+
+bool fxLoad(struct Fx* f, const uint8_t* bios, size_t size) {
+	if (size != FX_BIOS) {
+		return false;
+	}
+	memset(f, 0, sizeof *f);
+	memcpy(f->bios, bios, size);
+	vdcPowerOn(&f->s.vdc[0]);
+	vdcPowerOn(&f->s.vdc[1]);
+	fxReset(f);
+	for (unsigned n = 0; n < 512; n++) {
+		fxColour(f, n);
+	}
+	startLine(f);
+	return true;
+}

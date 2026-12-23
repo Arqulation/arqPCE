@@ -1,0 +1,91 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+#pragma once
+
+#include "../cpu/v810.h"
+#include "../vdc.h"
+
+#include <stddef.h>
+
+// NEC's PC-FX: a V810 with 2 MiB, two HuC6270s ("7up"), the HuC6272 ("King": four backgrounds, 1 MiB of its
+// own, and the disc drive's bus) and the HuC6261 ("Tetsu"), which puts their pictures together.
+//
+// Times are in clocks of the V810, which are those of the 21.48 MHz crystal.
+
+#define FX_LINE 1365
+#define FX_WIDTH 341
+#define FX_HEIGHT 240
+#define FX_RAM 0x200000
+#define FX_BIOS 0x100000
+#define FX_BACKUP 0x8000
+#define FX_CARD 0x20000 // the external backup memory
+#define FX_KRAM 0x80000 // King's memory, in halfwords: two pages
+
+// The interrupts, as their bits in the mask at port E40; the level of each is 15 less the bit
+enum { FX_IRQ_3D, FX_IRQ_VDC_B, FX_IRQ_KING, FX_IRQ_VDC_A, FX_IRQ_PAD, FX_IRQ_EXTERNAL, FX_IRQ_TIMER };
+
+struct FxPad {
+	bool busy, done, input;
+	uint8_t control;
+	int32_t at;
+	uint32_t data;
+};
+
+struct FxState {
+	struct V810 cpu;
+	int32_t lineAt; // when the line started
+	uint16_t line;
+	bool longFrame, frameDone;
+
+	uint8_t mask; // interrupts held back
+	uint16_t priority[2];
+
+	uint8_t timerControl;
+	uint16_t timerPeriod;
+	int32_t timerAt; // when it next runs out
+	bool timerIrq;
+
+	uint8_t backupOpen;
+	struct FxPad pad[2];
+
+	// Tetsu
+	uint8_t mixerSelect;
+	uint16_t mixer[32];
+	uint16_t colourAddress;
+	uint16_t colours[512];
+
+	// King
+	uint8_t kingSelect;
+	uint32_t king[128];
+	uint8_t programAddress;
+	uint16_t program[16];
+
+	uint8_t ram[FX_RAM];
+	uint8_t backup[FX_BACKUP], card[FX_CARD];
+	uint16_t kram[FX_KRAM];
+	struct Vdc vdc[2];
+};
+
+struct Fx {
+	struct FxState s;
+	uint8_t bios[FX_BIOS];
+	uint32_t buttons[2];
+	uint32_t rgb[512];
+	uint32_t picture[FX_HEIGHT * FX_WIDTH];
+	unsigned width, height;
+	int32_t limit;
+	// Told of each access to a port nothing answers, for the tests
+	void (*unknown)(struct Fx* f, uint32_t port, uint32_t value, bool write);
+};
+
+bool fxLoad(struct Fx* f, const uint8_t* bios, size_t size);
+void fxReset(struct Fx* f);
+void fxRunFrame(struct Fx* f);
+
+// --- Inside ---
+
+void fxDrawLine(struct Fx* f, unsigned row);
+void fxColour(struct Fx* f, unsigned n);
+uint32_t fxKingRead(struct Fx* f, unsigned a, bool wide);
+void fxKingWrite(struct Fx* f, unsigned a, uint32_t value, bool wide);

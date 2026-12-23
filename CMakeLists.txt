@@ -54,6 +54,10 @@ if(ipo)
 	set_property(TARGET arq_pce PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
 endif()
 
+# The PC-FX, so far only in its own runner
+add_executable(fxrun tests/fxrun.c src/fx/fx.c src/fx/king.c)
+target_link_libraries(fxrun arq_pce)
+
 # Headless runner for games and test ROMs
 add_executable(pcerun tests/pcerun.c)
 target_include_directories(pcerun PRIVATE libretro)
