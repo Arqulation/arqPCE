@@ -44,7 +44,8 @@ struct HuC6280 {
 	uint8_t port;
 
 	// Interrupt lines: when each was last pulled and last let go. A line is active at t from on to
-	// before off. changed is a bit for each line that may be active, or was a moment ago.
+	// before off. changed is a bit for each line that may be active, or was a moment ago; or 0 if none of them
+	// can be taken, however the I flag is, until one is pulled or the disable register changes.
 	int32_t on[HUC6280_LINES], off[HUC6280_LINES];
 	uint8_t changed;
 	// The interrupt disable register, what it held before its last write, and when that was
