@@ -8,8 +8,8 @@ emulator's code.
 
 ## Status
 
-Early: version 0.1. CD-ROM² is new. With a real System Card 3.0, about 25 of 101 game discs ran before the card's
-mark was put right (docs/OPEN.md), and they haven't been run again since.
+Early: version 0.1. CD-ROM² is new. With a real System Card 3.0, 101 of 102 game discs get into their game or its
+menus in two minutes of buttons pressed blindly. The other is unlicensed, and the card says it can't load it.
 
 | Part | State | Checked | Not checked |
 | --- | --- | --- | --- |
@@ -19,18 +19,19 @@ mark was put right (docs/OPEN.md), and they haven't been run again since.
 | Sound | Done | Pitch, level, balance, direct output, noise rate and pitch bend against the manual (`psgtest`) | Against a recording. What the noise sounds like is a guess. |
 | Controllers | Two-button and six-button pads, multitap, mouse | Read as programs read them (`padtest`) | With games |
 | SuperGrafx | Done | Three free programs, and every priority setting and the windows against Charles MacDonald's notes (`chiptest`) | Against a console |
-| HuCard sizes and mappings | Up to 2.5 MiB | Programs up to 128 KiB, and one of 2 MiB. How the other sizes repeat, and dumps with their bits reversed, by a made-up card (`chiptest`) | Real dumps |
-| Save states | Done | Saving and loading every frame changes nothing, with discs too. 10,000 states with bytes changed at random, 6,000 of them of the CD-ROM² unit, ran without a memory error. | |
+| HuCard sizes and mappings | Up to 2.5 MiB | Programs up to 128 KiB, and one of 2 MiB. How the other sizes repeat, and dumps with their bits reversed, by a made-up card (`chiptest`). 584 commercial cards ran for a minute each with buttons pressed at intervals: none stays blank, 539 keep changing the picture with sound, 18 do so with next to none, and 27 stop at a picture, such as a menu or a password screen | Any of them played through |
+| Save states | Done | Saving and loading every frame changes nothing, over 1,200 frames of 584 commercial cards and 2,400 of 102 discs. 10,000 states with bytes changed at random, 6,000 of them of the CD-ROM² unit, ran without a memory error. | |
 | Exact, Balanced and Fast | Done | Balanced leaves everything a program can read the same as Exact, over 800 frames of all 29. Fast runs them all. | How much faster on a handheld |
-| CD-ROM² drive | Done: data, music, table of contents, subchannels, disc swapping | John Brandwood's `scsitest`: all 16 parts run, with the bus phases, interrupts and aborts his console readings describe. `cdtest`, with a disc made up for it, checks every byte read. 17 of 19 free discs run, started by a stand-in for the System Card written for testing. The other two start, but write with the real card's letters | A real System Card and commercial discs. How long a seek takes is a model, not a measurement |
+| CD-ROM² drive | Done: data, music, table of contents, subchannels, disc swapping | John Brandwood's `scsitest`: all 16 parts run, with the bus phases, interrupts and aborts his console readings describe. `cdtest`, with a disc made up for it, checks every byte read. 17 of 19 free discs run, started by a stand-in for the System Card written for testing. The other two start, but write with the real card's letters. 102 game discs with a real System Card 3.0, as above | Any of them played through. How long a seek takes is a model, not a measurement |
 | ADPCM | Done | `okitest`'s flags and 17-bit length are as its author read them on a console. The voice decoded matches Beetle PCE's (correlation over 0.9 in 25 of 28 tenths of a second) | How loud it is beside the rest |
 | Fader, saves' memory, CD-ROM² interrupts | Done | `cdtest` | With games |
 | Super System Card | Done | 12 free discs that need it | With games |
 | Arcade Card | Done | One free disc that needs it, and `cdtest` | With games |
 | PC-FX | Not started | | |
 
-**No commercial games and no real devices have been tested.** 64-bit and 32-bit ARM builds give the same
-picture and sound as x86-64 for every program tried, under QEMU.
+No game has been played through yet. On a Raspberry Pi 5 and a Retroid Pocket 5, 60 of those cards gave the same
+picture and sound in every frame as on x86-64. The 32-bit ARM build has only run under QEMU, where it gives the same
+for every free program tried.
 
 ## Legal
 
