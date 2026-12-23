@@ -101,6 +101,29 @@ static void interrupts(void) {
 	check("then IRQ1", seen[1], 0xE110);
 	check("then IRQ2", seen[2], 0xE100);
 	check("the INX after CLI runs before it, so X is", x, 0);
+
+	// A line nobody lets go of: each return from its handler still lets one instruction of the program run
+	program[18] = 0xFC; // back to the INX
+	boot(program, sizeof program, three, PCE_PC_ENGINE);
+	c->timerAt = HUC6280_NEVER;
+	c->on[HUC6280_TIMER] = 0;
+	c->off[HUC6280_TIMER] = HUC6280_NEVER;
+	c->changed = 7;
+	unsigned taken = 0;
+	for (unsigned i = 0; i < 200 && taken < 31; i++) {
+		p->limit = c->clock + 1;
+		pceCpuRun(p);
+		taken += c->pc == 0xE120;
+	}
+	check("31 interrupts in a row, INX, NOP and BRA between: X", c->x, 10);
+
+	// The count goes past 0 before it starts again, so even a reload of 0 reads as something else
+	c->timerOn = true;
+	c->timerReload = 0;
+	c->timerAt = c->clock + 1000;
+	check("the timer's count, reload 0", pceIoRead(p, c, 0x1FEC00) & 0x7F, 0);
+	c->timerAt = c->clock + 6;
+	check("and just before it starts again", pceIoRead(p, c, 0x1FEC00) & 0x7F, 0x7F);
 }
 
 static void banks(void) {

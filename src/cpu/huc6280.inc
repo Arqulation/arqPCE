@@ -49,6 +49,8 @@
 
 // The timer's prescaler: 1024 of the clock divided by three
 #define HUC6280_TIMER_STEP (3 * 1024)
+// How long before it starts again its count has gone past 0: a guess
+#define HUC6280_TIMER_WRAP 12
 
 // CYCLE counts n cycles as they pass, and MORE the ones that not every run of an instruction takes
 #ifdef HUC6280_WHOLE
@@ -106,6 +108,10 @@ static __attribute__((noinline, unused)) void HUC6280_NAME(Timer)(struct HuC6280
 }
 
 static inline uint8_t HUC6280_NAME(Count)(const struct HuC6280* c) {
+	// Seven bits count down past 0 before the reload shows (docs/OPEN.md)
+	if (c->timerOn && c->timerAt - c->clock <= HUC6280_TIMER_WRAP) {
+		return 0x7F;
+	}
 	return c->timerOn ? (uint8_t) ((c->timerAt - c->clock - 1) / HUC6280_TIMER_STEP) & 0x7F : c->timerCount;
 }
 
@@ -752,7 +758,8 @@ static inline __attribute__((always_inline)) void HUC6280_NAME(Step)(HUC6280_BUS
 		ea = PULL();
 		c->pc = ea | PULL() << 8;
 		IDLE(1);
-		c->masked = c->p & HUC6280_I;
+		// One instruction runs before the next interrupt, as after CLI (docs/OPEN.md)
+		c->masked = HUC6280_I;
 		break;
 	case 0x60:
 		NEXT();

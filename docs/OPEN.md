@@ -11,6 +11,8 @@ of trust is the maker's manual, then a measurement on a console. What another em
 | **TSB and TRB, Z.** The manuals and MacDonald set it from the result. The 65C02 and SingleStepTests' files set it from A and memory together. | The manuals'. | A test on a console |
 | **BBR and BBS, the order of their reads.** A logic analyser capture reads the zero page, then the offset. SingleStepTests' files have the offset first. | The capture's. It shows only if either is a chip's register. | More captures |
 | **TMA with several registers picked.** Nothing documents it. | All of them read together (OR). | A test on a console |
+| **An interrupt still asked for as RTI ends.** Nothing documents when it's taken. | One instruction runs first, as after CLI. A released card's timer handler returns without acknowledging while an earlier run of it is unfinished. If the interrupt came at once it would hang from 19 of 32 places in the frame it could be switched on in; this way it starts from all of them. | A test on a console |
+| **The timer's count as it runs out.** The manual says it counts down to 0 and starts again. | It reads as $7F for its last four fast cycles. A released card sets a reload of 0 and waits for a count that isn't 0. How long it lasts is a guess. | A test on a console |
 | **Decimal SBC of digits above 9.** Nothing documents it. | The 6502 family's arithmetic. 782 of SingleStepTests' 640,000 tests end otherwise. | A test on a console |
 
 ## The display (HuC6270 and HuC6260)
