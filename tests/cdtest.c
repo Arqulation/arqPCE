@@ -553,6 +553,39 @@ static void states(void) {
 	free(state);
 }
 
+// A voice sounds the same whatever the program does meanwhile: nothing, or reading the display's status over
+// and over, which brings the unit up to date at other times
+static void steadyVoice(void) {
+	static uint8_t const polls[] = { 0xA9, 0xFF, 0x53, 0x01, 0xAD, 0x00, 0x00, 0x80, 0xFB };
+	static uint32_t sums[3000];
+	unsigned different = 0;
+	for (unsigned pass = 0; pass < 2; pass++) {
+		start(&disc, PCE_CD_PLAIN);
+		struct CdState* const s = &p->cd->s;
+		for (unsigned i = 0; i < CD_ADPCM; i++) {
+			s->adpcm[i] = (uint8_t) (i * 37 ^ i >> 5);
+		}
+		set(0xFFFF, 0x10, 0);
+		put(14, 15);
+		put(13, 0x20);
+		frame();
+		if (pass) {
+			memcpy(p->rom + 0x10, polls, sizeof polls);
+			p->rom[2] = 0x0D;
+		}
+		for (unsigned i = 0; i < 3000; i++) {
+			pceRunFrame(p);
+			uint32_t sum = p->soundFrames;
+			for (unsigned k = 0; k < 2 * p->soundFrames; k++) {
+				sum = sum * 31 + (uint16_t) p->sound[k];
+			}
+			different += pass && sums[i] != sum;
+			sums[i] = sum;
+		}
+	}
+	check("a voice under a busy program and an idle one: frames different", different, 0);
+}
+
 int main(void) {
 	p = calloc(1, sizeof *p);
 	if (!p) {
@@ -561,6 +594,7 @@ int main(void) {
 	commands();
 	data();
 	voice();
+	steadyVoice();
 	music();
 	memory();
 	states();

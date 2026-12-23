@@ -78,6 +78,10 @@ void pceSetLimit(struct Pce* p) {
 // The sound up to now, into the frame's
 static void takeSound(struct Pce* p, int32_t now) {
 	struct PceState* const s = &p->s;
+	if (p->cd) {
+		// It may be a little behind, with a voice's next sample due before now
+		cdUpTo(p, now);
+	}
 	int32_t const end = now + s->soundOffset;
 	psgRun(&s->psg, &s->mixer, end / 6 > s->psg.now ? end / 6 : s->psg.now);
 	unsigned const frames = (unsigned) end / PCE_SAMPLE;
