@@ -18,7 +18,7 @@ static void lineTo(struct Fx* f, int32_t now);
 // --- Interrupts ---
 
 static uint8_t waiting(const struct FxState* s) {
-	return (uint8_t) (s->vdc[1].irq << FX_IRQ_VDC_B | s->vdc[0].irq << FX_IRQ_VDC_A | (s->pad[0].done || s->pad[1].done) << FX_IRQ_PAD |
+	return (uint8_t) (s->vdc[1].irq << FX_IRQ_VDC_B | (s->kingEvents != 0) << FX_IRQ_KING | s->vdc[0].irq << FX_IRQ_VDC_A | (s->pad[0].done || s->pad[1].done) << FX_IRQ_PAD |
 		s->timerIrq << FX_IRQ_TIMER);
 }
 
@@ -34,6 +34,8 @@ static void setLimit(struct Fx* f) {
 	limit = s->vdc[0].next < limit ? s->vdc[0].next : limit;
 	limit = s->vdc[1].next < limit ? s->vdc[1].next : limit;
 	limit = s->timerAt < limit ? s->timerAt : limit;
+	int32_t const drive = driveNext(&f->cd.s);
+	limit = drive < limit ? drive : limit;
 	for (unsigned n = 0; n < 2; n++) {
 		limit = s->pad[n].busy && s->pad[n].at < limit ? s->pad[n].at : limit;
 	}
@@ -315,6 +317,7 @@ static void lineTo(struct Fx* f, int32_t now) {
 		startLine(f);
 	}
 	happen(s, now);
+	fxKingRun(f, now);
 	for (unsigned n = 0; n < 2; n++) {
 		struct FxPad* const p = &s->pad[n];
 		if (p->busy && p->at <= now) {
@@ -351,6 +354,11 @@ void fxRunFrame(struct Fx* f) {
 	s->pad[0].at -= end;
 	s->pad[1].at -= end;
 	s->lineAt = 0;
+	struct CdState* const d = &f->cd.s;
+	int32_t* const times[] = { &d->requestAt, &d->stepAt, &d->motorAt, &d->headAt, &d->partAt };
+	for (unsigned n = 0; n < sizeof times / sizeof *times; n++) {
+		*times[n] -= *times[n] == CD_NEVER ? 0 : end;
+	}
 }
 
 void fxReset(struct Fx* f) {
@@ -366,6 +374,16 @@ void fxReset(struct Fx* f) {
 	memset(s->pad, 0, sizeof s->pad);
 	memset(s->mixer, 0, sizeof s->mixer);
 	memset(s->king, 0, sizeof s->king);
+	s->kingEvents = 0;
+	s->copying = s->half = false;
+	fxDriveReset(f);
+}
+
+void fxInsert(struct Fx* f, const struct PceDisc* disc) {
+	f->cd.disc = disc ? *disc : (struct PceDisc) { .image = NULL };
+	f->cd.noDisc = !disc;
+	f->cd.rawAt = -1;
+	fxDriveReset(f);
 }
 
 bool fxLoad(struct Fx* f, const uint8_t* bios, size_t size) {
@@ -374,6 +392,8 @@ bool fxLoad(struct Fx* f, const uint8_t* bios, size_t size) {
 	}
 	memset(f, 0, sizeof *f);
 	memcpy(f->bios, bios, size);
+	f->cd.noDisc = f->cd.standard = true;
+	f->cd.rawAt = -1;
 	vdcPowerOn(&f->s.vdc[0]);
 	vdcPowerOn(&f->s.vdc[1]);
 	fxReset(f);

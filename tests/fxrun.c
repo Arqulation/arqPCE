@@ -2,10 +2,12 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
-// fxrun <bios> [frames] [every]: runs a PC-FX with no disc, says what it does that nothing answers, and
+// fxrun <bios> [frames] [every] [disc [buttons]]: runs a PC-FX, with a disc or an open tray, and says what it does that nothing answers, and
+// presses the buttons (hexadecimal) for a moment every 100 frames once its menu is there, and
 // writes a picture (fNNNN.ppm) every so many frames.
 
 #include "fx/fx.h"
+#include "image.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +31,20 @@ static void unknown(struct Fx* f, uint32_t port, uint32_t value, bool write) {
 	}
 }
 
+static void command(const struct CdState* s, bool failed) {
+	static unsigned count;
+	static uint8_t last;
+	bool const poll = !s->command[0] || s->command[0] == 3;
+	if (!(poll && (!last || last == 3)) && count++ < 400) {
+		printf("frame %u, drive:", frame);
+		for (unsigned i = 0; i < s->length; i++) {
+			printf(" %02X", s->command[i]);
+		}
+		printf(failed ? " fails, %02X\n" : "\n", s->sense);
+	}
+	last = s->command[0];
+}
+
 int main(int argc, char** argv) {
 	static struct Fx fx;
 	static uint8_t bios[FX_BIOS + 1];
@@ -39,8 +55,19 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	fx.unknown = unknown;
+	fx.cd.log = command;
+	if (argc > 4) {
+		struct Disc* const image = discOpen(argv[4]);
+		if (!image) {
+			fprintf(stderr, "fxrun: %s isn't a disc\n", argv[4]);
+			return 1;
+		}
+		struct PceDisc const disc = imageDisc(image);
+		fxInsert(&fx, &disc);
+	}
 	unsigned const frames = argc > 2 ? (unsigned) atoi(argv[2]) : 600, every = argc > 3 ? (unsigned) atoi(argv[3]) : 60;
 	for (frame = 1; frame <= frames && !fx.s.cpu.dead; frame++) {
+		fx.buttons[0] = argc > 5 && frame > 650 && frame % 100 < 6 ? (uint32_t) strtoul(argv[5], NULL, 16) : 0;
 		fxRunFrame(&fx);
 		if (frame % every) {
 			continue;

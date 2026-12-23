@@ -56,7 +56,8 @@ endif()
 
 # The PC-FX, so far only in its own runner
 add_executable(fxrun tests/fxrun.c src/fx/fx.c src/fx/king.c src/fx/vdc.c)
-target_include_directories(fxrun PRIVATE src)
+target_include_directories(fxrun PRIVATE src libretro)
+target_link_libraries(fxrun arq_pce arqulators-disc)
 
 # Headless runner for games and test ROMs
 add_executable(pcerun tests/pcerun.c)

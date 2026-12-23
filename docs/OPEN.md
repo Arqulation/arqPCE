@@ -67,4 +67,5 @@ of trust is the maker's manual, then a measurement on a console. What another em
 - The PC-FX, whose BIOS reaches its menu: that the second HuC6270 is in front of the first is inferred from that
   menu. Guesses: the clocks that memory takes, how long a controller's transfer takes, the order of layers with
   the same priority, and that with cellophane "in front" the constant colour is mixed over each layer that asks
-  for it. Not there yet: King's rotation, the HuC6271, sound, and the disc.
+  for it. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet: King's
+  rotation, the HuC6271, sound, and save states.

@@ -9,6 +9,8 @@
 #include <string.h>
 
 enum {
+	KING_BUS = 0, KING_LINES, KING_BUS_MODE, KING_EXPECTED, KING_BUS_STATUS = 5, KING_BUS_IN, KING_BUS_START, KING_COPY_AT = 9,
+	KING_COPY_LEFT, KING_COPY,
 	KING_READ_AT = 0x0C, KING_WRITE_AT = 0x0D, KING_DATA = 0x0E, KING_PAGES = 0x0F, KING_MODES = 0x10, KING_ORDER = 0x12,
 	KING_PROGRAM_AT = 0x13, KING_PROGRAM = 0x14, KING_PROGRAM_ON = 0x15, KING_ADDRESSES = 0x20, KING_SIZES = 0x2C,
 	KING_SCROLL = 0x30
@@ -23,10 +25,161 @@ static uint32_t step(uint32_t* at) {
 	return a;
 }
 
+// --- The disc drive's bus. King is its initiator, with registers like an NCR 5380's. ---
+
+enum { LINE_SELECT = 2, LINE_IN = 4, LINE_CONTROL = 8, LINE_MESSAGE = 16, LINE_REQUEST = 32, LINE_BUSY = 64, LINE_RESET = 128 };
+enum { EVENT_COPIED = 0x2000, EVENT_PHASE = 0x4000 };
+
+// This drive spins its disc up by itself
+void fxDriveReset(struct Fx* f) {
+	struct CdState* const d = &f->cd.s;
+	bool const turning = d->motor == CD_READY;
+	driveReset(&f->cd);
+	if (!f->cd.noDisc) {
+		d->motor = turning ? CD_READY : CD_STARTING;
+		d->motorAt = turning ? CD_NEVER : f->s.cpu.clock + CD_MS(1800);
+	}
+}
+
+static uint8_t lines(const struct Fx* f) {
+	static const uint8_t phase[] = {
+		[CD_FREE] = 0, [CD_COMMAND] = LINE_BUSY | LINE_CONTROL, [CD_BUSY] = LINE_BUSY, [CD_DATA_OUT] = LINE_BUSY,
+		[CD_DATA_IN] = LINE_BUSY | LINE_IN, [CD_STATUS] = LINE_BUSY | LINE_CONTROL | LINE_IN,
+		[CD_MESSAGE] = LINE_BUSY | LINE_CONTROL | LINE_IN | LINE_MESSAGE,
+	};
+	uint32_t const own = f->s.king[KING_LINES];
+	return (uint8_t) (phase[f->cd.s.phase] | (f->cd.s.request ? LINE_REQUEST : 0) | (own & 4 ? LINE_SELECT : 0) | (own & 0x80));
+}
+
+static uint8_t onBus(const struct Fx* f) {
+	return lines(f) & LINE_IN ? f->cd.s.bus : (uint8_t) f->s.king[KING_BUS];
+}
+
+// Copies what the drive has ready, and minds the phase
+static void copy(struct Fx* f, int32_t now) {
+	struct FxState* const s = &f->s;
+	struct CdState* const d = &f->cd.s;
+	if (!(s->king[KING_BUS_MODE] & 2) || !d->request) {
+		return;
+	}
+	if ((lines(f) >> 2 & 7) != (s->king[KING_EXPECTED] & 7)) {
+		// Only once for each phase the program didn't expect
+		if (s->copying || !(s->king[KING_BUS_MODE] & 0x100)) {
+			s->kingEvents |= EVENT_PHASE;
+			s->king[KING_BUS_MODE] |= 0x100;
+			s->copying = false;
+		}
+		return;
+	}
+	if (!s->copying || d->phase != CD_DATA_IN) {
+		return;
+	}
+	uint8_t const v = d->bus;
+	driveTake(&f->cd, now);
+	if (!s->half) {
+		s->low = v;
+	} else {
+		uint32_t* const at = &s->king[KING_COPY_AT];
+		s->kram[(*at & 0x3FFFF) | (s->king[KING_PAGES] & 1) << 18] = (uint16_t) (s->low | v << 8);
+		*at = (*at + 1) & 0x3FFFF;
+	}
+	s->half = !s->half;
+	s->king[KING_COPY_LEFT]--;
+	if (!(s->king[KING_COPY_LEFT] & 0x3FFFF)) {
+		s->king[KING_COPY_LEFT] = 0;
+		s->copying = false;
+		s->kingEvents |= s->king[KING_COPY] & 2 ? EVENT_COPIED : 0;
+		s->king[KING_COPY] &= ~1u;
+	}
+}
+
+void fxKingRun(struct Fx* f, int32_t now) {
+	int32_t at;
+	copy(f, now);
+	while ((at = driveNext(&f->cd.s)) <= now) {
+		driveEvent(&f->cd, at);
+		copy(f, at);
+	}
+}
+
+static void busWrite(struct Fx* f, unsigned r, uint32_t was, uint32_t v) {
+	struct FxState* const s = &f->s;
+	int32_t const now = s->cpu.clock;
+	switch (r) {
+	case KING_BUS:
+		f->cd.s.out = (uint8_t) v;
+		break;
+	case KING_LINES:
+		if (v & ~was & 0x80) {
+			fxDriveReset(f);
+			break;
+		}
+		if (v & ~was & 4) {
+			driveSelect(&f->cd, now);
+		}
+		driveAcknowledge(&f->cd, now, v & 0x10);
+		break;
+	case KING_BUS_MODE:
+		s->copying &= v >> 1 & 1;
+		s->king[r] = v & 0xFF;
+		break;
+	case KING_BUS_START:
+		s->copying = s->king[KING_COPY] & 1;
+		s->half = false;
+		copy(f, now);
+		break;
+	case KING_COPY_AT:
+		s->king[r] = v & 0x3FFFF;
+		break;
+	case KING_COPY_LEFT:
+		s->king[r] = v & 0x3FFFE;
+		break;
+	default:
+		break;
+	}
+}
+
+// Whether a byte waits that a program copying by itself may take or give at 606
+static bool ready(const struct Fx* f) {
+	const struct FxState* const s = &f->s;
+	return s->king[KING_BUS_MODE] & 2 && !s->copying && f->cd.s.request && (lines(f) >> 2 & 7) == (s->king[KING_EXPECTED] & 7);
+}
+
+static uint32_t busRead(struct Fx* f, unsigned r, bool upper) {
+	struct FxState* const s = &f->s;
+	switch (r) {
+	case KING_BUS:
+	case KING_BUS_IN:
+		return onBus(f);
+	case KING_BUS_STATUS:
+		if (upper) {
+			uint32_t const v = onBus(f);
+			if (ready(f)) {
+				driveTake(&f->cd, s->cpu.clock);
+			}
+			return v << 16;
+		}
+		// As a 5380's: the data request, the interrupt, whether the phase is the expected one, and the ACK line
+		return (ready(f) ? 0x40u : 0) | (s->kingEvents & EVENT_PHASE ? 0x10 : 0) |
+			((lines(f) >> 2 & 7) == (s->king[KING_EXPECTED] & 7) ? 8 : 0) | f->cd.s.acknowledge;
+	case KING_BUS_START:
+		s->kingEvents &= ~EVENT_PHASE;
+		return 0;
+	default:
+		return s->king[r];
+	}
+}
+
 uint32_t fxKingRead(struct Fx* f, unsigned a, bool wide) {
 	struct FxState* const s = &f->s;
 	if (a < 4) {
-		return a & 2 ? 0 : s->kingSelect; // 602: the drive's bus, which is free
+		uint32_t const bus = lines(f);
+		if (a & 2) {
+			return bus;
+		}
+		uint32_t const v = s->kingSelect | s->kingEvents | (wide ? bus << 16 : 0);
+		s->kingEvents &= ~EVENT_COPIED;
+		return v;
 	}
 	unsigned const r = s->kingSelect;
 	uint32_t v;
@@ -34,8 +187,8 @@ uint32_t fxKingRead(struct Fx* f, unsigned a, bool wide) {
 		v = s->kram[step(&s->king[KING_READ_AT])];
 		return wide ? v | (uint32_t) s->kram[step(&s->king[KING_READ_AT])] << 16 : v;
 	}
-	v = s->king[r];
-	if (r < KING_READ_AT && f->unknown) {
+	v = r <= KING_COPY ? busRead(f, r, a & 2 && !wide) : s->king[r];
+	if ((r == 4 || r == 8) && f->unknown) {
 		f->unknown(f, 0x10000 | r, v, false);
 	}
 	return wide ? v : a & 2 ? v >> 16 : v & 0xFFFF;
@@ -62,9 +215,20 @@ void fxKingWrite(struct Fx* f, unsigned a, uint32_t value, bool wide) {
 	if (r == KING_PROGRAM_AT) {
 		s->programAddress = value & 15;
 	}
+	if (r == KING_BUS_STATUS) {
+		if (a & 2 && ready(f)) {
+			f->cd.s.out = (uint8_t) value;
+			driveTake(&f->cd, s->cpu.clock);
+		}
+		return;
+	}
 	uint32_t* const to = &s->king[r];
+	uint32_t const was = *to;
 	*to = wide ? value : a & 2 ? (*to & 0xFFFF) | value << 16 : (*to & 0xFFFF0000) | (value & 0xFFFF);
-	if ((r < KING_READ_AT || r > 0x3F) && f->unknown) {
+	if (r <= KING_COPY) {
+		busWrite(f, r, was, *to);
+	}
+	if ((r == 4 || r == 8 || r > 0x3F) && f->unknown) {
 		f->unknown(f, 0x10000 | r, value, true);
 	}
 }

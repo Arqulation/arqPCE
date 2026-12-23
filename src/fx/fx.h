@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
+#include "../cd/cd.h"
 #include "../cpu/v810.h"
 
 // Its HuC6270s have twice the memory that a PC Engine's has, so they are built apart (fx/vdc.c), by other names
@@ -76,6 +77,10 @@ struct FxState {
 	uint8_t kingSelect;
 	uint32_t king[128];
 	uint8_t programAddress;
+	uint16_t kingEvents;  // what it interrupts for, as its status register has them
+	bool copying;         // the drive's data, into its memory
+	bool half;            // of a halfword: its low byte is there
+	uint8_t low;
 	uint16_t program[16];
 
 	uint8_t ram[FX_RAM];
@@ -88,6 +93,7 @@ struct Fx {
 	struct FxState s;
 	uint8_t bios[FX_BIOS];
 	uint32_t buttons[2];
+	struct Cd cd; // the drive alone: its interface is King
 	uint32_t yuv[512]; // the colours, as Y8U8V8
 	uint32_t picture[FX_HEIGHT * FX_WIDTH];
 	unsigned width, height;
@@ -96,6 +102,8 @@ struct Fx {
 	void (*unknown)(struct Fx* f, uint32_t port, uint32_t value, bool write);
 };
 
+// disc may be NULL, for an open tray, and is copied; its image stays the caller's
+void fxInsert(struct Fx* f, const struct PceDisc* disc);
 bool fxLoad(struct Fx* f, const uint8_t* bios, size_t size);
 void fxReset(struct Fx* f);
 void fxRunFrame(struct Fx* f);
@@ -105,4 +113,6 @@ void fxRunFrame(struct Fx* f);
 void fxDrawLine(struct Fx* f, unsigned row);
 void fxColour(struct Fx* f, unsigned n);
 uint32_t fxKingRead(struct Fx* f, unsigned a, bool wide);
+void fxDriveReset(struct Fx* f);
+void fxKingRun(struct Fx* f, int32_t now); // the drive, and what it gives King
 void fxKingWrite(struct Fx* f, unsigned a, uint32_t value, bool wide);

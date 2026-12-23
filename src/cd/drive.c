@@ -160,6 +160,20 @@ static void reply(struct CdState* s, int32_t now, uint8_t length) {
 	s->bus = s->reply[0];
 }
 
+// The same for the PC-FX's, whose answers are longer: each byte is made as it's sent (answer, below)
+static uint8_t answer(struct Cd* c, unsigned at);
+
+static void replyLong(struct Cd* c, int32_t now, unsigned length, unsigned room) {
+	struct CdState* const s = &c->s;
+	s->expected = (uint16_t) (length < room ? length : room);
+	if (!s->expected) {
+		finish(s, now, GOOD, 0);
+		return;
+	}
+	enter(s, CD_DATA_IN, now + CD_US(50));
+	s->bus = answer(c, 0);
+}
+
 // The next sector of a read, if the head has been past it
 static void nextSector(struct Cd* c, int32_t now) {
 	struct CdState* const s = &c->s;
@@ -196,6 +210,12 @@ static void nextByte(struct Cd* c, int32_t now, bool quick) {
 			s->wanted++;
 			if (--s->left > 0) {
 				nextSector(c, now);
+				return;
+			}
+		} else if (c->standard) {
+			if (s->at < s->expected) {
+				s->bus = answer(c, s->at);
+				ask(s, now + NEXT_BYTE);
 				return;
 			}
 		} else if (s->at < s->replyLength) {
@@ -344,11 +364,9 @@ static void silence(struct CdState* s) {
 	s->partAt = CD_NEVER;
 }
 
-static void read(struct Cd* c, int32_t now) {
+static void read(struct Cd* c, int32_t now, int32_t lba, int32_t count) {
 	struct CdState* const s = &c->s;
-	int32_t const lba = (s->command[1] & 0x1F) << 16 | s->command[2] << 8 | s->command[3];
-	int32_t const count = s->command[4] ? s->command[4] : 256;
-	if (lba + count > c->disc.end) {
+	if (lba < 0 || lba > c->disc.end - count) {
 		fail(c, now, BAD_ADDRESS);
 		return;
 	}
@@ -462,11 +480,186 @@ static void where(struct Cd* c, int32_t now) {
 	reply(s, now, 10);
 }
 
+// --- The PC-FX's commands ---
+
+static int32_t big(const uint8_t* b, unsigned bytes) {
+	uint32_t v = 0;
+	while (bytes--) {
+		v = v << 8 | *b++;
+	}
+	return (int32_t) v;
+}
+
+// Byte i of an address: minutes, seconds and frames, or the sector's number
+static uint8_t addressByte(int32_t lba, bool time, unsigned i) {
+	int32_t const frames = lba + 150;
+	int32_t const v = time ? (frames / 4500) << 16 | (frames / 75 % 60) << 8 | frames % 75 : lba;
+	return (uint8_t) ((uint32_t) v >> (24 - 8 * i));
+}
+
+static unsigned firstListed(const struct Cd* c) {
+	return c->s.command[6] > c->disc.first ? c->s.command[6] : c->disc.first;
+}
+
+static unsigned contentsLength(const struct Cd* c) {
+	unsigned const from = firstListed(c);
+	return 4 + 8 * ((from <= c->disc.last ? c->disc.last - from + 1u : 0) + 1);
+}
+
+static uint8_t answer(struct Cd* c, unsigned at) {
+	const struct CdState* const s = &c->s;
+	const struct PceDisc* const d = &c->disc;
+	bool const time = s->command[1] & 2;
+	switch (s->command[0]) {
+	case 0x03:
+		return at == 0 ? 0x70 : at == 2 ? (!s->reply[0] ? 0 : s->reply[0] < BAD_COMMAND ? 2 : 5) : at == 7 ? 10 :
+			at == 12 ? (s->reply[0] == NO_DISC ? 0x3A : s->reply[0]) : 0;
+	case 0x12:
+		return at == 0 ? 5 : at == 1 ? 0x80 : at == 2 ? 2 : at == 3 ? 2 : at == 4 ? 31 : at < 8 ? 0 : ' ';
+	case 0x42: {
+		// Where the head is, from subchannel Q
+		bool const playing = s->audio == CD_PLAYING;
+		switch (at) {
+		case 1: return playing ? 0x11 : s->audio == CD_PAUSED ? 0x12 : 0x15;
+		case 3: return 12;
+		case 4: return 1;
+		case 5: return (uint8_t) (s->q[0] << 4 | s->q[0] >> 4);
+		case 6: return (uint8_t) fromBcd(s->q[1]);
+		case 7: return (uint8_t) fromBcd(s->q[2]);
+		default: break;
+		}
+		if (at >= 8 && at < 16) {
+			const uint8_t* const q = s->q + (at < 12 ? 7 : 3);
+			int32_t const frames = (fromBcd(q[0]) * 60 + fromBcd(q[1])) * 75 + fromBcd(q[2]);
+			return time ? addressByte(frames - 150, true, at & 3) : addressByte(at < 12 ? frames - 150 : frames, false, at & 3);
+		}
+		return 0;
+	}
+	case 0x44: // a sector's own header: its mode, and where it is
+		return at == 0 ? driveRaw(c, big(s->command + 2, 4))[15] & 3 : at < 4 ? 0 : addressByte(big(s->command + 2, 4), time, at - 4);
+	case 0x43: {
+		unsigned const length = contentsLength(c) - 2;
+		if (at < 4) {
+			return at == 0 ? (uint8_t) (length >> 8) : at == 1 ? (uint8_t) length : at == 2 ? d->first : d->last;
+		}
+		unsigned const n = firstListed(c) + (at - 4) / 8, i = (at - 4) % 8;
+		bool const end = n > d->last;
+		if (i >= 4) {
+			return addressByte(end ? d->end : d->tracks[n].lba, time, i - 4);
+		}
+		return i == 1 ? 0x10 | (end ? d->tracks[d->last].control : d->tracks[n].control) : i == 2 ? (end ? 0xAA : (uint8_t) n) : 0;
+	}
+	default:
+		return 0;
+	}
+}
+
+static void playFrom(struct Cd* c, int32_t now, int32_t from, int32_t to) {
+	struct CdState* const s = &c->s;
+	if (from < 0 || from >= c->disc.end) {
+		fail(c, now, BAD_ADDRESS);
+		return;
+	}
+	if (dataSector(c, from)) {
+		fail(c, now, NOT_AUDIO);
+		return;
+	}
+	s->playFrom = from;
+	s->playTo = to > c->disc.end ? c->disc.end : to;
+	s->playMode = 3;
+	s->playAfter = true;
+	silence(s);
+	s->audio = CD_SEEKING;
+	s->headAt = CD_NEVER;
+	s->start = s->ahead = 0;
+	int32_t const time = seekTime(c, s->head, from);
+	s->head = from;
+	step(s, now + time, SOUGHT);
+}
+
+static int32_t fromTime(const uint8_t* b) {
+	return (b[0] * 60 + b[1]) * 75 + b[2] - 150;
+}
+
+// False if it's none of these
+static bool runStandard(struct Cd* c, int32_t now) {
+	struct CdState* const s = &c->s;
+	const uint8_t* const b = s->command;
+	switch (b[0]) {
+	case 0x12:
+		replyLong(c, now, 36, b[4]);
+		return true;
+	case 0x1B: // start or stop
+	case 0x1E: // keep the tray shut
+	case 0x2B: // seek
+		finish(s, now, GOOD, 0);
+		return true;
+	case 0x25:
+		fail(c, now, BAD_COMMAND);
+		return true;
+	case 0x28:
+		if (!big(b + 7, 2)) {
+			finish(s, now, GOOD, 0);
+			return true;
+		}
+		read(c, now, big(b + 2, 4), big(b + 7, 2));
+		return true;
+	case 0x42:
+		replyLong(c, now, b[2] & 0x40 ? 16 : 4, (unsigned) big(b + 7, 2));
+		return true;
+	case 0x43:
+		if (b[6] > c->disc.last && b[6] != 0xAA) {
+			fail(c, now, BAD_PARAMETER);
+			return true;
+		}
+		replyLong(c, now, contentsLength(c), (unsigned) big(b + 7, 2));
+		return true;
+	case 0x44: {
+		int32_t const lba = big(b + 2, 4);
+		if (lba < 0 || lba >= c->disc.end) {
+			fail(c, now, BAD_ADDRESS);
+		} else if (!dataSector(c, lba)) {
+			fail(c, now, NOT_DATA);
+		} else {
+			replyLong(c, now, 8, (unsigned) big(b + 7, 2));
+		}
+		return true;
+	}
+	case 0x45:
+		playFrom(c, now, big(b + 2, 4), big(b + 2, 4) + big(b + 7, 2));
+		return true;
+	case 0x47:
+		playFrom(c, now, fromTime(b + 3), fromTime(b + 6));
+		return true;
+	case 0x4B:
+		if (s->audio != CD_PLAYING && s->audio != CD_PAUSED) {
+			fail(c, now, NOT_PLAYING);
+			return true;
+		}
+		if (b[8] & 1 && s->audio == CD_PAUSED) {
+			cdPlay(s, now, s->head);
+		} else if (!(b[8] & 1)) {
+			s->audio = CD_PAUSED;
+			s->partAt = CD_NEVER;
+		}
+		finish(s, now, GOOD, 0);
+		return true;
+	default:
+		return false;
+	}
+}
+
 static void run(struct Cd* c, int32_t now) {
 	struct CdState* const s = &c->s;
 	uint8_t const what = s->command[0];
 	if (c->log) {
 		c->log(s, false);
+	}
+	if (what == 0x03 && c->standard) {
+		s->reply[0] = s->sense;
+		s->sense = 0;
+		replyLong(c, now, 18, s->command[4]);
+		return;
 	}
 	if (what == 0x03) {
 		memset(s->reply, 0, sizeof s->reply);
@@ -496,12 +689,15 @@ static void run(struct Cd* c, int32_t now) {
 	}
 	s->motor = CD_READY;
 	s->motorAt = CD_NEVER;
+	if (c->standard && runStandard(c, now)) {
+		return;
+	}
 	switch (what) {
 	case 0x00:
 		finish(s, now, GOOD, 0);
 		break;
 	case 0x08:
-		read(c, now);
+		read(c, now, (s->command[1] & 0x1F) << 16 | s->command[2] << 8 | s->command[3], s->command[4] ? s->command[4] : 256);
 		break;
 	case 0x15:
 		s->expected = s->command[4];
