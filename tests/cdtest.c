@@ -39,7 +39,10 @@ static uint8_t bcd(int n) {
 	return (uint8_t) (n / 10 << 4 | n % 10);
 }
 
+static unsigned reads;
+
 static void discRead(void* image, int32_t lba, uint8_t* raw) {
+	reads++;
 	(void) image;
 	memset(raw, 0, 2352 + 96);
 	int const track = lba < DATA_AT ? 1 : lba < THIRD_AT ? 2 : 3;
@@ -539,6 +542,11 @@ static void states(void) {
 	cdChangeDisc(p, NULL);
 	check("the tray opened", simple(0), 2);
 	check("why", sense(), 0x0B);
+	// The disc may be gone for good by now, so a state with its music playing mustn't read it
+	reads = 0;
+	pceLoadState(p, state, size);
+	frame();
+	check("a state loaded with the tray open reads no disc", reads, 0);
 	cdChangeDisc(p, &disc);
 	ready();
 	check("and closed", simple(0), 0);

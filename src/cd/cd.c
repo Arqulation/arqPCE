@@ -591,6 +591,8 @@ void cdChangeDisc(struct Pce* p, const struct PceDisc* disc) {
 	c->noDisc = !disc;
 	if (disc) {
 		c->disc = *disc;
+	} else {
+		memset(&c->disc, 0, sizeof c->disc); // its image may be closed next
 	}
 	driveEject(c, c->s.now);
 	setNext(c);
