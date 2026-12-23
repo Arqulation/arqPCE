@@ -596,7 +596,7 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	// States are made between frames, where the line starts at 0 and the processor is at most an
 	// instruction past it
 	s->lineAt = 0;
-	s->line = s->line < 262 ? s->line : 0;
+	s->line = s->line < (s->longFrame ? 263 : 262) ? s->line : 0;
 	s->cpu.clock = s->cpu.clock < 0 || s->cpu.clock > 65536 * 6 * 12 * 2 ? 0 : s->cpu.clock;
 	s->soundOffset = s->soundOffset < 0 || s->soundOffset >= PCE_SAMPLE ? 0 : s->soundOffset / 3 * 3;
 	s->psg.now = s->psg.now < 0 || s->psg.now > 600 ? 0 : s->psg.now;

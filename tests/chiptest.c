@@ -326,6 +326,46 @@ static void lateTimer(void) {
 	check("with a state put back before each: frames different", different, 0);
 }
 
+// With 263 lines to a frame, one that ends inside a block transfer can end on the last of them
+static void lastLine(void) {
+	static const uint8_t code[] = {
+		0xD4,             // CSH
+		0xA9, 0xFF, 0x53, 0x01, 0xA9, 0xF8, 0x53, 0x02, // TAM
+		0xA9, 0x04, 0x8D, 0x00, 0x04, // 263 lines
+		0xC3, 0xFF, 0x17, 0xFF, 0x3F, 0x01, 0x14, // TDD $17FF, $3FFF, $1401: 67 lines, then a read of the display
+		0x80, 0xF7,       // back to it
+	};
+	uint8_t program[0x200];
+	memset(program, 0xEA, sizeof program);
+	memcpy(program, code, sizeof code);
+	uint16_t const vectors[5] = { 0xE180, 0xE180, 0xE180, 0xE180, 0xE000 };
+	program[0x180] = 0x40;
+	uint8_t* const state = malloc(pceStateSize(p));
+	static struct { int32_t clock; uint16_t pc, line; } last[1000];
+	unsigned there = 0, different = 0;
+	for (unsigned pass = 0; pass < 2; pass++) {
+		boot(program, sizeof program, vectors, PCE_PC_ENGINE);
+		for (unsigned i = 0; i < 1000; i++) {
+			if (pass) {
+				pceLoadState(p, state, pceSave(p, state));
+			}
+			pceRunFrame(p);
+			const struct HuC6280* const c = &p->s.cpu;
+			if (pass) {
+				different += c->clock != last[i].clock || c->pc != last[i].pc || p->s.line != last[i].line;
+			} else {
+				there += p->s.line == 262;
+				last[i].clock = c->clock;
+				last[i].pc = c->pc;
+				last[i].line = p->s.line;
+			}
+		}
+	}
+	free(state);
+	check("frames that end on line 262 (some)", there > 0, 1);
+	check("with a state put back before each: frames different", different, 0);
+}
+
 int main(void) {
 	p = calloc(1, sizeof *p);
 	if (!p) {
@@ -333,6 +373,7 @@ int main(void) {
 	}
 	interrupts();
 	lateTimer();
+	lastLine();
 	banks();
 	superGrafx();
 	printf(bad ? "%u wrong\n" : "all as documented\n", bad);
