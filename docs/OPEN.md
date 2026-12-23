@@ -67,8 +67,11 @@ of trust is the maker's manual, then a measurement on a console. What another em
 - The PC-FX, whose BIOS reaches its menu: that the second HuC6270 is in front of the first is inferred from that
   menu. Guesses: the clocks that memory takes, how long a controller's transfer takes, the order of layers with
   the same priority, and that with cellophane "in front" the constant colour is mixed over each layer that asks
-  for it. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet: King's
-  rotation, sound, and save states.
+  for it. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet: save
+  states, King's second picture around a turned background, and endless scrolling.
+- The PC-FX's sound: how loud the tones, voices and music are against each other, that the levels of 0 to 63 are
+  linear, that a voice stops at its limits, and what its smoothing does between two samples. The offsets into the
+  colours have 8 bits, not the 7 a document gives: the BIOS's logo has its own at 256.
 - The HuC6271's video, whose format no document found gives. It was worked out from the BIOS's opening, whose 450
   coded strips and 15 of runs all decode to exactly their end. Inferred: a few of the long codes, which follow from
   the order of the rest and were hardly or never seen; that the scale is for all but the level of a colour; how

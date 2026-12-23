@@ -5,6 +5,7 @@
 
 #include "../cd/cd.h"
 #include "../cpu/v810.h"
+#include "../snd/huc6280psg.h"
 
 // Its HuC6270s have twice the memory that a PC Engine's has, so they are built apart (fx/vdc.c), by other names
 #define VDC_WORDS 0x10000
@@ -98,9 +99,18 @@ struct FxState {
 	struct FxVoice {
 		uint32_t at;     // the halfword it's at
 		uint8_t nibble;  // and which four bits of it
+		int16_t level, before; // what it decoded last, 12 bits, and the one before that
+		uint8_t size;    // which of the steps' sizes is next
+		int32_t left, right; // what it gives the mixer now
 	} voice[2];
 	uint8_t voiceEvents; // register 53
 	uint8_t voiceTicks;
+
+	// The HuC6230
+	struct Psg psg;
+	struct Mixer mix;
+	int32_t soundOffset; // from the start of the mixer's block to the frame's
+	uint8_t voiceControl, loud[6]; // the voices' left and right, and the disc's
 
 	uint8_t ram[FX_RAM];
 	uint8_t backup[FX_BACKUP], card[FX_CARD];
@@ -124,6 +134,9 @@ struct Fx {
 	unsigned videoStrips, videoExact; // how many there were, and how many decoded whole, for the tests
 	uint32_t picture[FX_HEIGHT * FX_WIDTH];
 	unsigned width, height;
+	int16_t sound[2 * MIXER_ROOM]; // the frame's, at PCE_SOUND_RATE
+	unsigned soundFrames;
+	struct PsgFast psgFast;
 	int32_t limit;
 	// Told of each access to a port nothing answers, for the tests
 	void (*unknown)(struct Fx* f, uint32_t port, uint32_t value, bool write);
@@ -144,3 +157,10 @@ void fxDriveReset(struct Fx* f);
 void fxKingLine(struct Fx* f, unsigned line); // at the start of each
 void fxKingRun(struct Fx* f, int32_t now); // the drive, and what it gives King
 void fxKingWrite(struct Fx* f, unsigned a, uint32_t value, bool wide);
+
+void fxSoundReset(struct Fx* f);
+void fxSoundWrite(struct Fx* f, uint32_t port, uint8_t value);
+void fxSoundEnd(struct Fx* f, int32_t end); // of the frame
+void fxMusic(struct Fx* f); // the disc's next piece
+void fxVoiceNibble(struct FxState* s, unsigned n, unsigned nibble);
+void fxVoiceLevel(struct FxState* s, unsigned n, int32_t now, unsigned part, unsigned of);

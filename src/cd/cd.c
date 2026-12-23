@@ -23,7 +23,6 @@ enum { WR_CLOCK = 1, SET_WR = 2, RD_CLOCK = 4, SET_RD = 8, SET_LENGTH = 0x10, PL
 #define PART_SAMPLES 147
 
 // How loud the disc and the voice are at most, where the six channels together reach 31620
-#define MUSIC_LEVEL 24000
 #define VOICE_LEVEL 20000
 
 static uint8_t flags(const struct CdState* s) {
@@ -280,9 +279,7 @@ static int16_t sampleAt(const uint8_t* raw, unsigned n) {
 	return (int16_t) (raw[2 * n] | raw[2 * n + 1] << 8);
 }
 
-// The next quarter of a sector, into the mixer
-static void playPart(struct Pce* p) {
-	struct Cd* const c = p->cd;
+void cdPlayPart(struct Cd* c, struct Mixer* m, int32_t soundOffset, int32_t loudLeft, int32_t loudRight) {
 	struct CdState* const s = &c->s;
 	int32_t const at = s->partAt;
 	if (s->part == 4) {
@@ -301,17 +298,16 @@ static void playPart(struct Pce* p) {
 		}
 	}
 	const uint8_t* const raw = driveRaw(c, s->head);
-	int32_t const loud = (int32_t) ((int64_t) MUSIC_LEVEL * 2 * loudness(s, at, false) * c->musicVolume / 25600);
-	if (loud && s->playMode) {
+	if ((loudLeft | loudRight) && s->playMode) {
 		// 512ths of a sample
-		uint64_t const start = (uint64_t) (at + p->s.soundOffset) * MIXER_FINE;
+		uint64_t const start = (uint64_t) (at + soundOffset) * MIXER_FINE;
 		unsigned const first = s->part * PART_SAMPLES;
 		for (unsigned i = 0; i < PART_SAMPLES; i++) {
-			int32_t const left = sampleAt(raw, 2 * (first + i)) * loud / 32768;
-			int32_t const right = sampleAt(raw, 2 * (first + i) + 1) * loud / 32768;
+			int32_t const left = sampleAt(raw, 2 * (first + i)) * loudLeft / 32768;
+			int32_t const right = sampleAt(raw, 2 * (first + i) + 1) * loudRight / 32768;
 			if (left | right) {
 				uint64_t const time = start + (uint64_t) i * PART_TWENTIETHS * MIXER_FINE / (20 * PART_SAMPLES);
-				mixerPlay(&p->s.mixer, (uint32_t) (time / PCE_SAMPLE), left, right);
+				mixerPlay(m, (uint32_t) (time / PCE_SAMPLE), left, right);
 			}
 		}
 	}
@@ -319,6 +315,12 @@ static void playPart(struct Pce* p) {
 	int32_t const whole = PART_TWENTIETHS + s->partRest;
 	s->partRest = whole % 20;
 	s->partAt = at + whole / 20;
+}
+
+static void playPart(struct Pce* p) {
+	struct Cd* const c = p->cd;
+	int32_t const loud = (int32_t) ((int64_t) CD_MUSIC_LEVEL * 2 * loudness(&c->s, c->s.partAt, false) * c->musicVolume / 25600);
+	cdPlayPart(c, &p->s.mixer, p->s.soundOffset, loud, loud);
 }
 
 // The subchannels come a byte at a time, 98 a sector

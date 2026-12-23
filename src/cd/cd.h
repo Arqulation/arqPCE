@@ -184,6 +184,11 @@ void arcadeLoaded(struct Cd* c);
 #define CD_US(n) ((int32_t) ((n) * 21.47727))
 #define CD_MS(n) CD_US((n) * 1000)
 
+// The next quarter of a sector of music, into the mixer: how loud, of 32768. Both consoles' come here (cd.c).
+#define CD_MUSIC_LEVEL 24000
+struct Mixer;
+void cdPlayPart(struct Cd* c, struct Mixer* m, int32_t soundOffset, int32_t loudLeft, int32_t loudRight);
+
 // The drive (drive.c)
 void driveReset(struct Cd* c);
 int32_t driveNext(const struct CdState* s);     // when its next event is

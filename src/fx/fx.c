@@ -197,6 +197,9 @@ static void portWrite(struct Fx* f, uint32_t a, uint32_t v, bool wide) {
 			padWrite(f, a | 2, v >> 16);
 		}
 		break;
+	case 0x1:
+		fxSoundWrite(f, a & 0xFF, (uint8_t) v);
+		break;
 	case 0x2:
 		// Its other registers aren't understood: programs set them once, to the same values
 		if (!(a & 0xFC)) {
@@ -383,6 +386,7 @@ void fxRunFrame(struct Fx* f) {
 	f->height = FX_HEIGHT;
 	// The clock starts again from 0 where the frame ended
 	int32_t const end = s->lineAt;
+	fxSoundEnd(f, end);
 	s->cpu.clock -= end;
 	s->timerAt -= s->timerAt == FX_NEVER ? 0 : end;
 	vdcRebase(&s->vdc[0], end);
@@ -416,6 +420,7 @@ void fxReset(struct Fx* f) {
 	s->copying = s->half = false;
 	memset(s->voice, 0, sizeof s->voice);
 	s->voiceEvents = 0;
+	fxSoundReset(f);
 	rainbowPowerOn(&f->rainbow);
 	f->videoLeft = f->videoShown = 0;
 	f->videoReady[0] = f->videoReady[1] = false;

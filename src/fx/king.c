@@ -13,7 +13,7 @@ enum {
 	KING_COPY_LEFT, KING_COPY,
 	KING_READ_AT = 0x0C, KING_WRITE_AT = 0x0D, KING_DATA = 0x0E, KING_PAGES = 0x0F, KING_MODES = 0x10, KING_ORDER = 0x12,
 	KING_PROGRAM_AT = 0x13, KING_PROGRAM = 0x14, KING_PROGRAM_ON = 0x15, KING_ADDRESSES = 0x20, KING_SIZES = 0x2C,
-	KING_SCROLL = 0x30, KING_VIDEO = 0x40, KING_RASTER = 0x44, KING_VOICES = 0x50, KING_VOICE = 0x51, KING_VOICE_EVENTS = 0x53,
+	KING_SCROLL = 0x30, KING_TURN = 0x38, KING_VIDEO = 0x40, KING_RASTER = 0x44, KING_VOICES = 0x50, KING_VOICE = 0x51, KING_VOICE_EVENTS = 0x53,
 	KING_VOICE_AT = 0x58
 };
 
@@ -97,7 +97,15 @@ static void copy(struct Fx* f, int32_t now) {
 void fxKingRun(struct Fx* f, int32_t now) {
 	int32_t at;
 	copy(f, now);
-	while ((at = driveNext(&f->cd.s)) <= now) {
+	for (;;) {
+		at = driveNext(&f->cd.s);
+		if (f->cd.s.partAt < at && f->cd.s.partAt <= now) {
+			fxMusic(f);
+			continue;
+		}
+		if (at > now) {
+			break;
+		}
 		driveEvent(&f->cd, at);
 		copy(f, at);
 	}
@@ -121,6 +129,7 @@ static void voiceEvent(struct FxState* s, unsigned n, unsigned what) {
 static void voiceStep(struct FxState* s, unsigned n) {
 	struct FxVoice* const v = &s->voice[n];
 	const uint32_t* const r = &s->king[KING_VOICE_AT + 4 * n];
+	fxVoiceNibble(s, n, s->kram[v->at | (s->king[KING_PAGES] >> 24 & 1) << 18] >> 4 * v->nibble & 15);
 	v->nibble = (v->nibble + 1) & 3;
 	if (v->nibble) {
 		return;
@@ -188,13 +197,12 @@ void fxKingLine(struct Fx* f, unsigned line) {
 	// Two samples a line at the fastest rate, 31.47 kHz
 	unsigned const every = 1u << (s->king[KING_VOICES] >> 2 & 3);
 	for (unsigned i = 0; i < 2; i++) {
-		if (++s->voiceTicks & (every - 1)) {
-			continue;
-		}
+		unsigned const part = ++s->voiceTicks & (every - 1);
 		for (unsigned n = 0; n < 2; n++) {
-			if (s->king[KING_VOICES] >> n & 1) {
+			if (!part && s->king[KING_VOICES] >> n & 1) {
 				voiceStep(s, n);
 			}
+			fxVoiceLevel(s, n, s->lineAt + (int32_t) i * (FX_LINE / 2), part + 1, every);
 		}
 	}
 }
@@ -383,6 +391,23 @@ static uint32_t dotAt(const uint16_t* page, uint32_t at, unsigned mode, unsigned
 	}
 }
 
+// King fetches only what its program has: 16 accesses, over and over, each to a halfword of eight dots' picture (or
+// of its table). A dot whose halfword isn't fetched doesn't show. Gives those that do, as bits.
+static unsigned fetched(const struct FxState* s, unsigned n, unsigned mode) {
+	unsigned words = 0, dots = 0;
+	for (unsigned i = 0; i < 16; i++) {
+		uint16_t const code = s->program[i];
+		if (!(code & 0x100) && (code >> 6 & 3) == n && (code >> 3 & 3) < 2) {
+			words |= 1u << (code & 7);
+		}
+	}
+	for (unsigned x = 0; x < 8; x++) {
+		unsigned const need = mode == 1 ? 1 : mode == 2 ? 1u << (x >> 2) : mode == 3 ? 1u << (x >> 1) : mode == 4 ? 1u << x : 3u << (x & ~1u);
+		dots |= (words & need) == need ? 1u << x : 0;
+	}
+	return dots;
+}
+
 static void background(const struct FxState* s, unsigned n, unsigned row, unsigned width, uint32_t* out) {
 	static const uint8_t halfwords[8] = { 0, 1, 2, 4, 8, 8, 8, 8 };
 	unsigned const whole = s->king[KING_MODES] >> 4 * n & 15, mode = whole & 7;
@@ -398,10 +423,25 @@ static void background(const struct FxState* s, unsigned n, unsigned row, unsign
 	uint32_t const sizes = s->king[KING_SIZES + n];
 	unsigned const high = 1u << (sizes & 15), wide = 1u << (sizes >> 4 & 15);
 	unsigned const across = wide >> 3 ? wide >> 3 : 1, words = halfwords[mode];
-	unsigned const y = (row + s->king[KING_SCROLL + 2 * n + 1]) & (high - 1);
 	uint32_t const cells = (s->king[base] & 0x1FF) << 10, picture = (s->king[base + 1] & 0x1FF) << 10;
+	unsigned const dots = fetched(s, n, mode);
+	// The first can be turned and scaled: 8.8 fixed point, about a middle
+	bool const turned = !n && s->king[KING_ORDER] >> 12 & 1;
+	const uint32_t* const r = &s->king[KING_TURN];
+	int const atX = (int16_t) s->king[KING_SCROLL + 2 * n], atY = (int16_t) s->king[KING_SCROLL + 2 * n + 1];
+	int const dx = atX - (int16_t) r[4], dy = (int) row + atY - (int16_t) r[5];
+	int const a = (int16_t) r[0], b = (int16_t) r[1], c = (int16_t) r[2], d = (int16_t) r[3];
 	for (unsigned i = 0; i < width; i++) {
-		unsigned const x = (i + s->king[KING_SCROLL + 2 * n]) & (wide - 1);
+		unsigned x = i + (unsigned) atX, y = row + (unsigned) atY;
+		if (turned) {
+			x = (unsigned) (((a * (dx + (int) i) + b * dy) >> 8) + (int16_t) r[4]);
+			y = (unsigned) (((c * (dx + (int) i) + d * dy) >> 8) + (int16_t) r[5]);
+		}
+		x &= wide - 1;
+		y &= high - 1;
+		if (!(dots >> (x & 7) & 1)) {
+			continue;
+		}
 		if (table) {
 			uint16_t const cell = page[(cells + (y >> 3) * across + (x >> 3)) & 0x3FFFF];
 			uint32_t const dot = dotAt(page, picture + ((cell & 0xFFFu) * 8 + (y & 7)) * words, mode, x & 7);
@@ -483,7 +523,7 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 			bool const sprite = a & VDC_SPRITE;
 			layer[LAYER_TILES][x] = layer[LAYER_SPRITES][x] = CLEAR;
 			if (a) {
-				uint32_t const c = f->yuv[((a & 255u) + (s->mixer[4] >> (sprite ? 8 : 0) & 127) * 2) & 511];
+				uint32_t const c = f->yuv[((a & 255u) + (s->mixer[4] >> (sprite ? 8 : 0) & 255) * 2) & 511];
 				// Of the sprites, only some palettes' are see-through
 				bool const solid = sprite && !(s->mixer[15] >> (a >> 4 & 15) & 1);
 				layer[sprite ? LAYER_SPRITES : LAYER_TILES][x] = solid ? c | SOLID : c;
@@ -495,7 +535,7 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 			uint32_t* const dots = layer[LAYER_KING + n];
 			on[LAYER_KING + n] = true;
 			background(s, n, row, width, dots);
-			unsigned const first = (s->mixer[5 + n / 2] >> 8 * (n & 1) & 127) * 2;
+			unsigned const first = (s->mixer[5 + n / 2] >> 8 * (n & 1) & 255) * 2;
 			for (unsigned x = 0; x < width; x++) {
 				dots[x] = dots[x] == CLEAR || dots[x] & DIRECT ? dots[x] : f->yuv[(dots[x] + first) & 511];
 			}
@@ -512,7 +552,7 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 			if (c != CLEAR && c & RAINBOW_COLOUR) {
 				// Colour 0 is taken to be see-through, as in King's backgrounds: the BIOS puts a maker's logo on a wall
 				unsigned const n = c & 127;
-				layer[LAYER_VIDEO][x] = n ? f->yuv[(n + (s->mixer[7] & 127) * 2) & 511] : CLEAR;
+				layer[LAYER_VIDEO][x] = n ? f->yuv[(n + (s->mixer[7] & 255) * 2) & 511] : CLEAR;
 				continue;
 			}
 			bool hidden = c == CLEAR;

@@ -85,6 +85,18 @@ int main(int argc, char** argv) {
 		bool const press = argc > 5 && frame > 650 && frame % 100 < 6;
 		fx.buttons[0] = !press ? 0 : frame / 100 & 1 ? 0x80 : (uint32_t) strtoul(argv[5], NULL, 16);
 		fxRunFrame(&fx);
+		// The sound, with FXSOUND, as 16-bit stereo, and how loud it is
+		static FILE* sound;
+		if (getenv("FXSOUND")) {
+			sound = sound ? sound : fopen("sound.raw", "wb");
+			if (sound) {
+				fwrite(fx.sound, 4, fx.soundFrames, sound);
+			}
+		}
+		static int loudest;
+		for (unsigned i = 0; i < 2 * fx.soundFrames; i++) {
+			loudest = abs(fx.sound[i]) > loudest ? abs(fx.sound[i]) : loudest;
+		}
 		if (frame % every) {
 			continue;
 		}
@@ -99,8 +111,15 @@ int main(int argc, char** argv) {
 			}
 			printf("frame %u: video %X at %X from line %X, %X blocks, raster %X, pages %X\n", frame, fx.s.king[0x40], fx.s.king[0x41], fx.s.king[0x42],
 				fx.s.king[0x43], fx.s.king[0x44], fx.s.king[0x0F]);
+			printf("colours from %u:", (fx.s.mixer[7] & 127) * 2);
+			for (unsigned i = 0; i < 512; i++) {
+				printf("%s%04X", i % 32 ? " " : "\n  ", fx.s.colours[i]);
+			}
+			printf("\n");
 		}
 		const struct FxState* const s = &fx.s;
+		printf("frame %u: loudest %d\n", frame, loudest);
+		loudest = 0;
 		printf("frame %u: %u strips of video, %u of them whole, last unknown kind %02X\n", frame, fx.videoStrips, fx.videoExact, fx.rainbow.unknown);
 		printf("frame %u: pc %08X psw %05X mask %02X mixer %04X %04X %04X king modes %X order %X, displays %u+%u %u+%u, control %X %X\n", frame,
 			s->cpu.pc, s->cpu.psw, s->mask, s->mixer[0], s->mixer[8], s->mixer[9], s->king[0x10], s->king[0x12],
@@ -134,7 +153,15 @@ int main(int argc, char** argv) {
 	for (unsigned i = 0; i < 32; i++) {
 		printf("%04X ", fx.s.mixer[i]);
 	}
-	printf("mixer\n");
+	printf("mixer\nking:");
+	for (unsigned i = 0; i < 0x60; i++) {
+		printf("%s%X", i % 16 ? " " : "\n  ", fx.s.king[i]);
+	}
+	printf("\nking's program:");
+	for (unsigned i = 0; i < 16; i++) {
+		printf(" %04X", fx.s.program[i]);
+	}
+	printf("\n");
 	for (unsigned i = 0; i < 32; i++) {
 		printf("%08X ", fx.s.cpu.r[i]);
 	}
@@ -146,6 +173,11 @@ int main(int argc, char** argv) {
 			printf(" %04X", v->reg[i]);
 		}
 		printf("\n");
+	}
+	FILE* const kram = fopen("kram.bin", "wb");
+	if (kram) {
+		fwrite(fx.s.kram, 1, sizeof fx.s.kram, kram);
+		fclose(kram);
 	}
 	FILE* const ram = fopen("ram.bin", "wb");
 	if (ram) {
