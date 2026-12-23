@@ -59,6 +59,14 @@ static void command(const struct CdState* s, bool failed) {
 	last = s->command[0];
 }
 
+static void fault(struct Fx* f, uint32_t code, uint32_t at) {
+	static unsigned told;
+	// (TRAPs, FFA0 to FFBF, are how programs call the BIOS)
+	if ((code < 0xFFA0 || code > 0xFFBF) && told++ < 20) {
+		printf("frame %u: exception %X at %08X, from %08X\n", frame, code, at, f->s.cpu.r[31]);
+	}
+}
+
 int main(int argc, char** argv) {
 	static struct Fx fx;
 	static uint8_t bios[FX_BIOS + 1];
@@ -79,6 +87,7 @@ int main(int argc, char** argv) {
 		struct PceDisc const disc = imageDisc(image);
 		fxInsert(&fx, &disc);
 	}
+	fx.fault = fault;
 	unsigned const frames = argc > 2 ? (unsigned) atoi(argv[2]) : 600, every = argc > 3 ? (unsigned) atoi(argv[3]) : 60;
 	for (frame = 1; frame <= frames && !fx.s.cpu.dead; frame++) {
 		// (and RUN, in turn with them)

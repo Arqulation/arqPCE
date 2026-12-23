@@ -46,7 +46,7 @@ static uint8_t lines(const struct Fx* f) {
 	static const uint8_t phase[] = {
 		[CD_FREE] = 0, [CD_COMMAND] = LINE_BUSY | LINE_CONTROL, [CD_BUSY] = LINE_BUSY, [CD_DATA_OUT] = LINE_BUSY,
 		[CD_DATA_IN] = LINE_BUSY | LINE_IN, [CD_STATUS] = LINE_BUSY | LINE_CONTROL | LINE_IN,
-		[CD_MESSAGE] = LINE_BUSY | LINE_CONTROL | LINE_IN | LINE_MESSAGE,
+		[CD_MESSAGE] = LINE_BUSY | LINE_CONTROL | LINE_IN | LINE_MESSAGE, [CD_MESSAGE_OUT] = LINE_BUSY | LINE_CONTROL | LINE_MESSAGE,
 	};
 	uint32_t const own = f->s.king[KING_LINES];
 	return (uint8_t) (phase[f->cd.s.phase] | (f->cd.s.request ? LINE_REQUEST : 0) | (own & 4 ? LINE_SELECT : 0) | (own & 0x80));
@@ -222,6 +222,7 @@ static void busWrite(struct Fx* f, unsigned r, uint32_t was, uint32_t v) {
 		if (v & ~was & 4) {
 			driveSelect(&f->cd, now);
 		}
+		driveAttention(&f->cd, now, v & 2);
 		driveAcknowledge(&f->cd, now, v & 0x10);
 		break;
 	case KING_BUS_MODE:

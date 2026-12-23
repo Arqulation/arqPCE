@@ -300,6 +300,7 @@ ACCESS(8, uint8_t)
 ACCESS(16, uint16_t)
 ACCESS(32, uint32_t)
 
+#define V810_TOLD(m, code, at) ((m)->fault ? (m)->fault(m, code, at) : (void) 0)
 #define V810_NAME(x) fxCpu##x
 #define V810_BUS struct Fx
 #define V810_FETCH(m, c, a) ld16(m, a)
@@ -435,6 +436,24 @@ void fxInsert(struct Fx* f, const struct PceDisc* disc) {
 	fxDriveReset(f);
 }
 
+// A save memory as the BIOS formats it: FAT12 with sectors of 128 bytes, one to a cluster. A new console's isn't,
+// and games either refuse to go on or can't save until its owner has done that in the BIOS's menu.
+static void format(uint8_t* memory, uint32_t size, const char* name, unsigned names, unsigned fat) {
+	unsigned const sectors = size / 128;
+	uint8_t const head[] = {
+		0x24, 0x8A, 0xDF, 0, 0, 0, 0, 0, 0, 0, 0, // what it's known by, and its name
+		128, 0, 1, 1, 0, 1, (uint8_t) names, (uint8_t) (names >> 8), // a sector's bytes, a cluster's sectors, those before the FAT, FATs, names
+		(uint8_t) sectors, (uint8_t) (sectors >> 8), 0xF9, (uint8_t) fat, 0, // sectors, the kind of medium, the FAT's sectors
+		1, 0, 1, 0, // sectors a track, heads
+	};
+	memset(memory, 0, size);
+	memcpy(memory, head, sizeof head);
+	memcpy(memory + 3, name, 8);
+	// The FAT's first two entries
+	memory[128] = 0xF9;
+	memory[129] = memory[130] = 0xFF;
+}
+
 bool fxLoad(struct Fx* f, const uint8_t* bios, size_t size) {
 	if (size != FX_BIOS) {
 		return false;
@@ -445,6 +464,8 @@ bool fxLoad(struct Fx* f, const uint8_t* bios, size_t size) {
 	f->cd.rawAt = -1;
 	vdcPowerOn(&f->s.vdc[0]);
 	vdcPowerOn(&f->s.vdc[1]);
+	format(f->s.backup, FX_BACKUP, "PCFXSram", 64, 3);
+	format(f->s.card, FX_CARD, "PCFXCard", 252, 12);
 	fxReset(f);
 	for (unsigned n = 0; n < 512; n++) {
 		fxColour(f, n);

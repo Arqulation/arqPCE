@@ -36,6 +36,9 @@ static __attribute__((unused)) void V810_NAME(Reset)(struct V810* c) {
 // An exception: resume is where to go back to
 static __attribute__((noinline)) void V810_NAME(Except)(V810_BUS* m, struct V810* c, uint32_t code, uint32_t handler, uint32_t resume) {
 	(void) m;
+#ifdef V810_TOLD
+	V810_TOLD(m, code, resume);
+#endif
 	if (c->psw & V810_NP) {
 		// The chip writes what happened to addresses 0, 4 and 8 and stops
 		V810_ST32(m, c, 0, 0xFFFF0000 | code);

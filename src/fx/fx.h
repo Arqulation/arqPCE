@@ -139,6 +139,7 @@ struct Fx {
 	struct PsgFast psgFast;
 	int32_t limit;
 	// Told of each access to a port nothing answers, for the tests
+	void (*fault)(struct Fx* f, uint32_t code, uint32_t at); // and of each exception and TRAP
 	void (*unknown)(struct Fx* f, uint32_t port, uint32_t value, bool write);
 };
 

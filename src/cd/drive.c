@@ -42,6 +42,7 @@ static void freeBus(struct CdState* s) {
 void driveReset(struct Cd* c) {
 	struct CdState* const s = &c->s;
 	freeBus(s);
+	c->attention = false;
 	s->length = 0;
 	s->status = s->sense = 0;
 	s->motor = CD_STOPPED;
@@ -192,12 +193,22 @@ static void nextSector(struct Cd* c, int32_t now) {
 	}
 }
 
+// With ATN the program asks to send a message, which the drive takes before anything else
+static void listen(struct CdState* s, int32_t now) {
+	step(s, CD_NEVER, NONE);
+	enter(s, CD_MESSAGE_OUT, now + CD_US(50));
+}
+
 // The byte on the bus has been taken, and REQ and ACK are both low again
 static void nextByte(struct Cd* c, int32_t now, bool quick) {
 	struct CdState* const s = &c->s;
 	s->requestAt = CD_NEVER;
 	if (s->step == RELEASE) {
 		return; // it's giving the command up
+	}
+	if (c->attention && s->phase != CD_FREE && s->phase != CD_MESSAGE_OUT) {
+		listen(s, now);
+		return;
 	}
 	switch (s->phase) {
 	case CD_DATA_IN:
@@ -238,6 +249,16 @@ static void nextByte(struct Cd* c, int32_t now, bool quick) {
 		break;
 	case CD_MESSAGE:
 		freeBus(s);
+		break;
+	case CD_MESSAGE_OUT:
+		if (s->out == 6 || s->out == 12) { // "abort", and "reset", which is taken for the same
+			s->left = 0;
+			freeBus(s);
+		} else if (s->length) {
+			finish(s, now, GOOD, 0);
+		} else {
+			enter(s, CD_COMMAND, now + CD_US(50));
+		}
 		break;
 	default:
 		break;
@@ -296,6 +317,16 @@ void driveAcknowledge(struct Cd* c, int32_t now, bool ack) {
 	} else if (s->taken && !s->request) {
 		s->taken = false;
 		nextByte(c, now, false);
+	}
+}
+
+void driveAttention(struct Cd* c, int32_t now, bool on) {
+	struct CdState* const s = &c->s;
+	bool const was = c->attention;
+	c->attention = on;
+	// While a byte is on the bus it waits for that to be taken
+	if (on && !was && !s->request && !s->taken && (s->phase == CD_BUSY || (s->phase == CD_DATA_IN && s->requestAt == CD_NEVER))) {
+		listen(s, now);
 	}
 }
 
@@ -853,7 +884,7 @@ static void inRange(int32_t* v, int32_t low, int32_t high) {
 void driveLoaded(struct Cd* c) {
 	struct CdState* const s = &c->s;
 	int32_t const end = c->disc.end;
-	s->phase = s->phase > CD_MESSAGE ? CD_FREE : s->phase;
+	s->phase = s->phase > (c->standard ? CD_MESSAGE_OUT : CD_MESSAGE) ? CD_FREE : s->phase;
 	s->step = s->step > FINISH ? NONE : s->step;
 	s->motor = s->motor > CD_READY ? CD_STOPPED : s->motor;
 	s->audio = s->audio > CD_SEEKING ? CD_SILENT : s->audio;

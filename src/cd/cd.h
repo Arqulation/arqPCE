@@ -37,7 +37,7 @@ enum PceCdMemory {
 	PCE_CD_ARCADE, // and the Arcade Card's 2 MiB
 };
 
-enum CdPhase { CD_FREE, CD_COMMAND, CD_BUSY, CD_DATA_OUT, CD_DATA_IN, CD_STATUS, CD_MESSAGE };
+enum CdPhase { CD_FREE, CD_COMMAND, CD_BUSY, CD_DATA_OUT, CD_DATA_IN, CD_STATUS, CD_MESSAGE, CD_MESSAGE_OUT };
 enum CdMotor { CD_STOPPED, CD_STARTING, CD_READY };
 enum CdAudio { CD_SILENT, CD_PAUSED, CD_PLAYING, CD_SEEKING };
 
@@ -151,6 +151,7 @@ struct Cd {
 	bool noDisc;        // the tray is open
 	bool duo;           // the 192 KiB are a Duo's own, not on a card
 	bool standard;      // the PC-FX's drive, which takes the commands of the SCSI-2 standard
+	bool attention;     // the program holds the bus's ATN, which only the PC-FX's has
 	bool quick;         // a drive that finds and reads data four times as fast
 	int musicVolume, voiceVolume; // percent
 	// Told each command as the drive starts it, and again when it fails; NULL for nobody
@@ -195,6 +196,7 @@ int32_t driveNext(const struct CdState* s);     // when its next event is
 void driveEvent(struct Cd* c, int32_t now);     // and that event
 void driveSelect(struct Cd* c, int32_t now);    // a write to $1800
 void driveAcknowledge(struct Cd* c, int32_t now, bool ack);
+void driveAttention(struct Cd* c, int32_t now, bool on); // the program has something to tell it
 void driveTake(struct Cd* c, int32_t now);      // a whole handshake at once, as $1808 and the DMA do
 void driveEject(struct Cd* c, int32_t now);
 void driveLoaded(struct Cd* c);
