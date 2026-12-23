@@ -74,6 +74,7 @@ void fxKingWrite(struct Fx* f, unsigned a, uint32_t value, bool wide) {
 // A dot: a colour number, or with DIRECT its own Y8U8V8
 #define DIRECT 0x80000000u
 #define CLEAR 0xFFFFFFFFu
+#define SOLID 0x40000000u // never see-through
 
 static uint32_t yuv16(uint16_t c) {
 	return DIRECT | (uint32_t) (c >> 8) << 16 | (c & 0xF0u) << 8 | (c & 15u) << 4;
@@ -138,20 +139,32 @@ static void background(const struct FxState* s, unsigned n, unsigned row, unsign
 
 // --- Tetsu ---
 
-static uint32_t rgb(unsigned y, unsigned u, unsigned v) {
-	int const l = (int) y << 10, cb = (int) u - 128, cr = (int) v - 128;
-	int const c[3] = { l + 1436 * cr, l - 352 * cb - 731 * cr, l + 1815 * cb };
-	uint32_t all = 0;
-	for (unsigned i = 0; i < 3; i++) {
-		int const n = (c[i] + 512) >> 10;
-		all = all << 8 | (uint32_t) (n < 0 ? 0 : n > 255 ? 255 : n);
+static int clip(int n, int most) {
+	return n < 0 ? 0 : n > most ? most : n;
+}
+
+static uint32_t rgb(uint32_t c) {
+	int const l = (int) (c >> 16 & 255) << 10, cb = (int) (c >> 8 & 255) - 128, cr = (int) (c & 255) - 128;
+	int const r = (l + 1436 * cr + 512) >> 10, g = (l - 352 * cb - 731 * cr + 512) >> 10, b = (l + 1815 * cb + 512) >> 10;
+	return (uint32_t) (clip(r, 255) << 16 | clip(g, 255) << 8 | clip(b, 255));
+}
+
+// "Cellophane": eighths of the colour in front and of the one behind, as registers 10 to 15 have them
+static uint32_t mix(const uint16_t* eighths, uint32_t front, uint32_t back) {
+	int const fy = front >> 16 & 255, by = back >> 16 & 255;
+	int const y = ((eighths[0] >> 8 & 15) * fy + (eighths[1] >> 8 & 15) * by) >> 3;
+	int c[2];
+	for (unsigned i = 0; i < 2; i++) {
+		unsigned const at = 8 - 8 * i, by4 = 4 - 4 * i;
+		int const f = (int) (front >> at & 255) - 128, b = (int) (back >> at & 255) - 128;
+		c[i] = clip(((eighths[0] >> by4 & 15) * f + (eighths[1] >> by4 & 15) * b) / 8 + 128, 255);
 	}
-	return all;
+	return DIRECT | (uint32_t) (clip(y, 255) << 16 | c[0] << 8 | c[1]);
 }
 
 void fxColour(struct Fx* f, unsigned n) {
 	uint16_t const c = f->s.colours[n];
-	f->rgb[n] = rgb(c >> 8, c & 0xF0, (c & 15) << 4);
+	f->yuv[n] = yuv16(c);
 }
 
 // Where the picture starts, in ticks from the line's start
@@ -171,49 +184,77 @@ static void display(const struct Vdc* v, unsigned width, unsigned dot, uint16_t*
 	}
 }
 
+// The layers, as the cellophane register has them. The HuC6270s' backgrounds and sprites are one picture to
+// them, so a dot of either hides the other's.
+enum { LAYER_TILES, LAYER_SPRITES, LAYER_KING, LAYER_VIDEO = LAYER_KING + 4, LAYERS };
+
 void fxDrawLine(struct Fx* f, unsigned row) {
 	struct FxState* const s = &f->s;
-	uint16_t const mode = s->mixer[0];
+	uint16_t const mode = s->mixer[0], cellophane = s->mixer[14];
 	unsigned const width = mode & 8 ? 341 : 256;
 	f->width = width;
-	uint32_t* const out = f->picture + row * FX_WIDTH;
-	uint32_t best[FX_WIDTH];
-	uint8_t rank[FX_WIDTH] = { 0 };
-	for (unsigned x = 0; x < width; x++) {
-		best[x] = 0;
-	}
-	for (unsigned n = 0; n < 4; n++) {
-		unsigned const priority = s->mixer[9] >> 4 * n & 7;
-		if (mode >> (10 + n) & 1 && s->king[KING_ORDER] >> 3 * n & 7) {
-			uint32_t dots[FX_WIDTH];
-			background(s, n, row, width, dots);
-			unsigned const first = (s->mixer[5 + n / 2] >> 8 * (n & 1) & 255) * 2;
-			for (unsigned x = 0; x < width; x++) {
-				if (dots[x] != CLEAR && priority >= rank[x]) {
-					best[x] = dots[x] & DIRECT ? dots[x] : (dots[x] + first) & 511;
-					rank[x] = (uint8_t) priority;
-				}
-			}
-		}
-	}
+	uint32_t layer[LAYERS][FX_WIDTH];
+	bool on[LAYERS] = { false };
 	if (mode & 0x300) {
 		uint16_t one[FX_WIDTH], two[FX_WIDTH];
 		unsigned const dot = mode & 8 ? 3 : 4;
 		display(&s->vdc[0], width, dot, one);
 		display(&s->vdc[1], width, dot, two);
+		on[LAYER_TILES] = mode & 0x100;
+		on[LAYER_SPRITES] = mode & 0x200;
 		for (unsigned x = 0; x < width; x++) {
 			// The second display is in front: the BIOS puts its cursor and text there, over the first's buttons
 			uint16_t const a = two[x] & 15 ? two[x] : one[x] & 15 ? one[x] : 0;
 			bool const sprite = a & VDC_SPRITE;
-			unsigned const priority = s->mixer[8] >> (sprite ? 4 : 0) & 7;
-			if (a && mode >> (sprite ? 9 : 8) & 1 && priority >= rank[x]) {
-				best[x] = ((a & 255u) + (s->mixer[4] >> (sprite ? 8 : 0) & 255) * 2) & 511;
-				rank[x] = (uint8_t) priority;
+			layer[LAYER_TILES][x] = layer[LAYER_SPRITES][x] = CLEAR;
+			if (a) {
+				uint32_t const c = f->yuv[((a & 255u) + (s->mixer[4] >> (sprite ? 8 : 0) & 127) * 2) & 511];
+				// Of the sprites, only some palettes' are see-through
+				bool const solid = sprite && !(s->mixer[15] >> (a >> 4 & 15) & 1);
+				layer[sprite ? LAYER_SPRITES : LAYER_TILES][x] = solid ? c | SOLID : c;
 			}
 		}
 	}
+	for (unsigned n = 0; n < 4; n++) {
+		if (mode >> (10 + n) & 1 && s->king[KING_ORDER] >> 3 * n & 7) {
+			uint32_t* const dots = layer[LAYER_KING + n];
+			on[LAYER_KING + n] = true;
+			background(s, n, row, width, dots);
+			unsigned const first = (s->mixer[5 + n / 2] >> 8 * (n & 1) & 127) * 2;
+			for (unsigned x = 0; x < width; x++) {
+				dots[x] = dots[x] == CLEAR || dots[x] & DIRECT ? dots[x] : f->yuv[(dots[x] + first) & 511];
+			}
+		}
+	}
+
+	// From the back to the front. Nothing says what two layers with the same priority do.
+	uint32_t const constant = yuv16(s->mixer[13]);
+	bool const mixed = cellophane & 0x4000, front = cellophane & 0x8000;
+	uint32_t line[FX_WIDTH];
 	for (unsigned x = 0; x < width; x++) {
-		uint32_t const c = best[x];
-		out[x] = c & DIRECT ? rgb(c >> 16 & 255, c >> 8 & 255, c & 255) : f->rgb[c];
+		line[x] = mixed && !front ? constant : f->yuv[0];
+	}
+	static const uint8_t order[LAYERS] = { LAYER_KING + 3, LAYER_KING + 2, LAYER_KING + 1, LAYER_KING, LAYER_VIDEO, LAYER_TILES, LAYER_SPRITES };
+	for (unsigned p = 0; p < 8; p++) {
+		for (unsigned i = 0; i < LAYERS; i++) {
+			unsigned const n = order[i];
+			unsigned const priority = n < LAYER_KING ? s->mixer[8] >> 4 * n : n == LAYER_VIDEO ? s->mixer[8] >> 8 : s->mixer[9] >> 4 * (n - LAYER_KING);
+			if (!on[n] || (priority & 7) != p) {
+				continue;
+			}
+			unsigned const set = mixed ? cellophane >> 2 * n & 3 : 0;
+			const uint16_t* const eighths = s->mixer + 14 + 2 * set;
+			for (unsigned x = 0; x < width; x++) {
+				uint32_t const c = layer[n][x];
+				if (c == CLEAR) {
+					continue;
+				}
+				line[x] = !set || c & SOLID ? c : front ? mix(eighths, constant, c) : mix(eighths, c, line[x]);
+			}
+		}
+	}
+	uint32_t* const out = f->picture + row * FX_WIDTH;
+	for (unsigned x = 0; x < width; x++) {
+		out[x] = rgb(line[x]);
 	}
 }

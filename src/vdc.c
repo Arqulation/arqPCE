@@ -54,7 +54,7 @@ static void raise(struct Vdc* v, uint8_t bit, int32_t at) {
 
 // The upper half of the address space has no memory behind it: a read there gives the lower half's
 static inline uint16_t fetch(const struct Vdc* v, uint16_t address) {
-	return v->vram[address & 0x7FFF];
+	return v->vram[address & (VDC_WORDS - 1)];
 }
 
 // --- Drawing ---
@@ -279,7 +279,7 @@ static void copyMemory(struct Vdc* v, int32_t now) {
 	int32_t const step = COPY_DOTS * v->dot;
 	while (v->copyRuns && v->copyNext <= now) {
 		uint16_t const word = fetch(v, v->reg[SOUR]);
-		if (v->reg[DESR] < 0x8000) {
+		if (!(v->reg[DESR] & ~(VDC_WORDS - 1))) {
 			v->vram[v->reg[DESR]] = word;
 		}
 		v->reg[SOUR] += v->reg[DCR] & DCR_SOURCE_DOWN ? 0xFFFF : 1;
@@ -614,7 +614,7 @@ void vdcWrite(struct Vdc* v, int32_t* now, unsigned address, uint8_t value) {
 		}
 		hold(v, now);
 		ask(v, *now);
-		if (v->reg[MAWR] < 0x8000) {
+		if (!(v->reg[MAWR] & ~(VDC_WORDS - 1))) {
 			v->vram[v->reg[MAWR]] = (uint16_t) (v->latch | value << 8);
 		}
 		v->reg[MAWR] += steps[v->reg[CR] >> 11 & 3];

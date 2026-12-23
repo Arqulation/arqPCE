@@ -17,6 +17,10 @@
 // horizontal sync.
 
 #define VDC_NEVER INT32_MAX
+// The memory beside it, in words: 64 KiB in a PC Engine, twice that in a PC-FX (fx/fx.h)
+#ifndef VDC_WORDS
+#define VDC_WORDS 0x8000
+#endif
 #define VDC_MAX_DOTS 1024
 #define VDC_SPRITE 0x100 // in a dot: from a sprite, not the background
 
@@ -105,7 +109,7 @@ struct Vdc {
 	uint16_t satWord;
 	int32_t satNext, copyNext;
 
-	uint16_t vram[0x8000];
+	uint16_t vram[VDC_WORDS];
 };
 
 void vdcPowerOn(struct Vdc* v);
@@ -133,7 +137,7 @@ static inline bool vdcQuickWrite(struct Vdc* v, unsigned address, uint8_t value)
 		return false;
 	}
 	static const uint16_t steps[4] = { 1, 32, 64, 128 };
-	if (v->reg[0] < 0x8000) {
+	if (!(v->reg[0] & ~(VDC_WORDS - 1))) {
 		v->vram[v->reg[0]] = (uint16_t) (v->latch | value << 8);
 	}
 	v->reg[0] += steps[v->reg[5] >> 11 & 3];

@@ -4,6 +4,23 @@
 #pragma once
 
 #include "../cpu/v810.h"
+
+// Its HuC6270s have twice the memory that a PC Engine's has, so they are built apart (fx/vdc.c), by other names
+#define VDC_WORDS 0x10000
+#define vdcDots fxVdcDots
+#define vdcLeft fxVdcLeft
+#define vdcLine fxVdcLine
+#define vdcLoaded fxVdcLoaded
+#define vdcPlain fxVdcPlain
+#define vdcPowerOn fxVdcPowerOn
+#define vdcQuickWrite fxVdcQuickWrite
+#define vdcRead fxVdcRead
+#define vdcRebase fxVdcRebase
+#define vdcReset fxVdcReset
+#define vdcRun fxVdcRun
+#define vdcSetDot fxVdcSetDot
+#define vdcShown fxVdcShown
+#define vdcWrite fxVdcWrite
 #include "../vdc.h"
 
 #include <stddef.h>
@@ -71,7 +88,7 @@ struct Fx {
 	struct FxState s;
 	uint8_t bios[FX_BIOS];
 	uint32_t buttons[2];
-	uint32_t rgb[512];
+	uint32_t yuv[512]; // the colours, as Y8U8V8
 	uint32_t picture[FX_HEIGHT * FX_WIDTH];
 	unsigned width, height;
 	int32_t limit;

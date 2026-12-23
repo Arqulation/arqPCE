@@ -13,6 +13,7 @@ hardware behaves, and neither are FPGA cores, whose code isn't read.
 | --- | --- | --- |
 | Hudson's manuals: HuC6280 hardware and software, HuC6280 PSG, HuC6270, HuC6260 | Everything they cover | The makers' documents, read for facts; not redistributed. |
 | Logic analyser captures of a console at 42.95 MHz (srg320, March 2020), kept with the MiSTer core's documents | Bus cycles of the CPU, the VDC's memory slots, sprite DMA, dot and line lengths | Measurements, read for facts. Only the repository's `docs` folder was opened. |
+| NEC's V810 manuals; the PC-FXGA pages by Buppu, in Alex Marshall's translation; liberis (MIT); Matej Horvat's notes | The PC-FX | Read for facts. |
 | Charles MacDonald's TurboGrafx-16 and SuperGrafx hardware notes (2001-2004) | The gaps in the manuals; the HuC6202 | Asks for credit (given in the README) and not to be redistributed. |
 | dshadoff's oscilloscope and test ROM readings on a Duo (MiSTer issues 204 and 248) | Where the VDC latches its scroll and control registers; the visible part of a line | Public posts, read for facts. |
 | Hudson's CD-ROM² BIOS manual | What the drive's commands do and answer, the error codes, where a disc's program is | As the other manuals |
