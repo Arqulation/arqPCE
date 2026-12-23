@@ -158,6 +158,7 @@ static void reply(struct CdState* s, int32_t now, uint8_t length) {
 	s->replyLength = length;
 	enter(s, CD_DATA_IN, now + CD_US(50));
 	s->bus = s->reply[0];
+	s->expected = (uint16_t) length;
 }
 
 // The same for the PC-FX's, whose answers are longer: each byte is made as it's sent (answer, below)
@@ -550,7 +551,7 @@ static uint8_t answer(struct Cd* c, unsigned at) {
 		return i == 1 ? 0x10 | (end ? d->tracks[d->last].control : d->tracks[n].control) : i == 2 ? (end ? 0xAA : (uint8_t) n) : 0;
 	}
 	default:
-		return 0;
+		return at < sizeof s->reply ? s->reply[at] : 0; // the PC Engine's commands
 	}
 }
 

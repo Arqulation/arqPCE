@@ -116,6 +116,7 @@ static void chipWrite(struct Fx* f, uint32_t a, uint32_t v) {
 static uint32_t padRead(struct Fx* f, uint32_t a) {
 	struct FxPad* const p = &f->s.pad[a >> 7 & 1];
 	if (a & 0x40) {
+		p->done = false; // a game's handler reads nothing else
 		return a & 2 ? p->data >> 16 : p->data;
 	}
 	uint32_t const v = (uint32_t) (p->control & 6) | p->busy | p->done << 3;

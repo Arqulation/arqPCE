@@ -15,6 +15,20 @@
 static unsigned frame;
 
 static void unknown(struct Fx* f, uint32_t port, uint32_t value, bool write) {
+	static bool lost;
+	if (!lost && !write && port == f->s.cpu.pc && port >> 28 == 0xF) {
+		lost = true;
+		printf("frame %u: lost at %08X, registers", frame, port);
+		for (unsigned i = 0; i < 32; i++) {
+			printf(" %08X", f->s.cpu.r[i]);
+		}
+		printf("\n");
+		FILE* const out = fopen("lost.bin", "wb");
+		if (out) {
+			fwrite(f->s.ram, 1, sizeof f->s.ram, out);
+			fclose(out);
+		}
+	}
 	static struct { uint32_t port, pc; bool write; } seen[400];
 	static unsigned count;
 	for (unsigned i = 0; i < count; i++) {
@@ -67,7 +81,9 @@ int main(int argc, char** argv) {
 	}
 	unsigned const frames = argc > 2 ? (unsigned) atoi(argv[2]) : 600, every = argc > 3 ? (unsigned) atoi(argv[3]) : 60;
 	for (frame = 1; frame <= frames && !fx.s.cpu.dead; frame++) {
-		fx.buttons[0] = argc > 5 && frame > 650 && frame % 100 < 6 ? (uint32_t) strtoul(argv[5], NULL, 16) : 0;
+		// (and RUN, in turn with them)
+		bool const press = argc > 5 && frame > 650 && frame % 100 < 6;
+		fx.buttons[0] = !press ? 0 : frame / 100 & 1 ? 0x80 : (uint32_t) strtoul(argv[5], NULL, 16);
 		fxRunFrame(&fx);
 		if (frame % every) {
 			continue;
