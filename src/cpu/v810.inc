@@ -21,6 +21,7 @@
 //
 // It may also define V810_AGAIN(m, c, from), told of each branch taken backwards, from the address of the branch.
 
+#include <stddef.h>
 #include <string.h>
 
 #ifndef V810_AGAIN
@@ -98,7 +99,7 @@ static inline uint32_t V810_NAME(Fetch)(V810_BUS* m, struct V810* c, uint32_t a)
 	if (c->chcw & 2) {
 		uint32_t* const tag = &c->tag[a >> 3 & 127];
 		uint32_t const word = 1u << (a >> 2 & 1);
-		if (((*tag ^ a) & ~UINT32_C(1023)) || !(*tag & word)) {
+		if (__builtin_expect((*tag & (~UINT32_C(1023) | word)) != ((a & ~UINT32_C(1023)) | word), 0)) {
 			*tag = ((*tag ^ a) & ~UINT32_C(1023) ? 0 : *tag & 3) | word | (a & ~UINT32_C(1023));
 			c->clock += V810_MISS(m, c, a);
 		}
@@ -449,15 +450,19 @@ static __attribute__((noinline)) void V810_NAME(Divide)(V810_BUS* m, struct V810
 }
 
 static inline void V810_NAME(Step)(V810_BUS* m, struct V810* c) {
-	if (__builtin_expect(c->level >= 0 || c->nmi, 0) && V810_NAME(Wanted)(c)) {
-		if (!c->dead) {
+	// Four bytes in one look: no interrupt asked for (-1), and none of the next three
+	uint32_t odd;
+	_Static_assert(offsetof(struct V810, dead) == offsetof(struct V810, level) + 3, "they're side by side");
+	memcpy(&odd, &c->level, sizeof odd);
+	if (__builtin_expect(odd != UINT32_C(0xFF), 0)) {
+		if (!c->dead && V810_NAME(Wanted)(c)) {
 			V810_NAME(Interrupt)(c);
 			return;
 		}
-	}
-	if (__builtin_expect(c->halted, 0)) {
-		c->clock++;
-		return;
+		if (c->halted) {
+			c->clock++;
+			return;
+		}
 	}
 	if (__builtin_expect(c->psw & V810_AE, 0) && c->pc == c->adtre) {
 		V810_NAME(Except)(m, c, 0xFFC0, 0xFFFFFFC0, c->pc);

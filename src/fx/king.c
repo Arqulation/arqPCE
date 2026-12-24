@@ -440,7 +440,41 @@ static unsigned fetched(const struct FxState* s, unsigned n, unsigned mode) {
 	return dots;
 }
 
-static void background(const struct FxState* s, unsigned n, unsigned row, unsigned width, uint32_t* out) {
+// The eight dots of a cell's row, as colours; colours is yuv from the background's first, wrapping at 512
+static inline void cellDots(const uint32_t* yuv, unsigned first, const uint16_t* page, uint32_t at, unsigned mode, uint32_t* out) {
+	uint16_t const w = page[at & 0x3FFFF];
+	switch (mode) {
+	case 1:
+		for (unsigned x = 0; x < 8; x++) {
+			unsigned const n = w >> (14 - 2 * x) & 3;
+			out[x] = n ? yuv[(n + first) & 511] : CLEAR;
+		}
+		break;
+	case 2: {
+		uint32_t const both = (uint32_t) w << 16 | page[(at + 1) & 0x3FFFF];
+		for (unsigned x = 0; x < 8; x++) {
+			unsigned const n = both >> (28 - 4 * x) & 15;
+			out[x] = n ? yuv[(n + first) & 511] : CLEAR;
+		}
+		break;
+	}
+	case 3:
+		for (unsigned x = 0; x < 8; x += 2) {
+			uint16_t const two = page[(at + x / 2) & 0x3FFFF];
+			out[x] = two >> 8 ? yuv[((two >> 8) + first) & 511] : CLEAR;
+			out[x + 1] = two & 255 ? yuv[((two & 255) + first) & 511] : CLEAR;
+		}
+		break;
+	default:
+		for (unsigned x = 0; x < 8; x++) {
+			out[x] = dotAt(page, at, mode, x);
+		}
+		break;
+	}
+}
+
+// A background's row, as colours. Returns whether there may be anything in it.
+static bool background(const struct FxState* s, const uint32_t* yuv, unsigned n, unsigned row, unsigned width, uint32_t* out) {
 	static const uint8_t halfwords[8] = { 0, 1, 2, 4, 8, 8, 8, 8 };
 	unsigned const whole = s->king[KING_MODES] >> 4 * n & 15, mode = whole & 7;
 	bool const table = whole & 8;
@@ -448,8 +482,9 @@ static void background(const struct FxState* s, unsigned n, unsigned row, unsign
 		out[x] = CLEAR;
 	}
 	if (!mode || !(s->king[KING_PROGRAM_ON] & 1)) {
-		return;
+		return false;
 	}
+	unsigned const first = (s->mixer[5 + n / 2] >> 8 * (n & 1) & 255) * 2;
 	const uint16_t* const page = s->kram + (s->king[KING_PAGES] >> 4 & 1 ? 0x40000 : 0);
 	static const uint8_t bases[4] = { 0, 4, 8, 10 }; // the first two have a second picture's after theirs
 	unsigned const base = KING_ADDRESSES + bases[n];
@@ -483,7 +518,8 @@ static void background(const struct FxState* s, unsigned n, unsigned row, unsign
 			uint16_t const cell = table ? page[(cells + (y >> 3) * across + (x >> 3)) & 0x3FFFF] : 0;
 			uint32_t const at = picture + (table ? (cell & 0xFFFu) * 8 + (y & 7) : y * across + (x >> 3)) * words;
 			uint32_t const dot = dotAt(page, at, mode, x & 7);
-			out[i] = !table || dot == CLEAR || mode > 2 ? dot : dot | (unsigned) (cell >> 12) << (mode == 1 ? 2 : 4);
+			unsigned const colours = !table || mode > 2 ? 0 : (unsigned) (cell >> 12) << (mode == 1 ? 2 : 4);
+			out[i] = dot == CLEAR || dot & DIRECT ? dot : yuv[((dot | colours) + first) & 511];
 			continue;
 		}
 		// Up to eight dots of a cell at once. Its first dot was looked at above, which the others go with.
@@ -491,14 +527,17 @@ static void background(const struct FxState* s, unsigned n, unsigned row, unsign
 		uint32_t const at = picture + (table ? (cell & 0xFFFu) * 8 + (y & 7) : y * across + (x >> 3)) * words;
 		unsigned const colours = !table || mode > 2 ? 0 : (unsigned) (cell >> 12) << (mode == 1 ? 2 : 4);
 		unsigned const from = x & 7, count = 8 - from < width - i ? 8 - from : width - i;
-		for (unsigned k = 0; k < count; k++) {
+		uint32_t eight[8];
+		bool const direct = count == 8 && dots == 0xFF;
+		cellDots(yuv, first + colours, page, at, mode, direct ? out + i : eight);
+		for (unsigned k = 0; !direct && k < count; k++) {
 			if (dots >> (from + k) & 1) {
-				uint32_t const dot = dotAt(page, at, mode, from + k);
-				out[i + k] = dot == CLEAR ? dot : dot | colours;
+				out[i + k] = eight[from + k];
 			}
 		}
 		i += count - 1;
 	}
+	return true;
 }
 
 // --- Tetsu ---
@@ -531,21 +570,32 @@ void fxColour(struct Fx* f, unsigned n) {
 	f->yuv[n] = yuv16(c);
 }
 
+// These two have no branches, for the compiler to do several dots at a time
+static void over(uint32_t* restrict line, const uint32_t* restrict dots, unsigned width) {
+	for (unsigned x = 0; x < width; x++) {
+		line[x] = dots[x] == CLEAR ? line[x] : dots[x];
+	}
+}
+
+static void show(uint32_t* restrict out, const uint32_t* restrict line, unsigned width) {
+	for (unsigned x = 0; x < width; x++) {
+		out[x] = rgb(line[x]);
+	}
+}
+
 // Where the picture starts, in ticks from the line's start
 #define PICTURE_LEFT 268
 
-static void display(const struct Vdc* v, unsigned width, unsigned dot, uint16_t* out) {
+// Returns whether it shows anything
+static bool display(const struct Vdc* v, unsigned width, unsigned dot, uint16_t* out) {
 	int const left = (int) vdcLeft(v), from = PICTURE_LEFT / (int) dot;
 	memset(out, 0, width * sizeof *out);
-	if (!vdcShown(v)) {
-		return;
+	int const start = from > left ? from : left, end = left + v->width < from + (int) width ? left + v->width : from + (int) width;
+	if (!vdcShown(v) || start >= end) {
+		return false;
 	}
-	uint16_t dots[VDC_MAX_DOTS];
-	vdcDots(v, 0, v->width, dots);
-	for (unsigned x = 0; x < width; x++) {
-		int const at = (int) x + from - left;
-		out[x] = at >= 0 && at < v->width ? dots[at] : 0;
-	}
+	vdcDots(v, (unsigned) (start - left), (unsigned) (end - left), out + (start - from));
+	return true;
 }
 
 // The layers, as the cellophane register has them. The HuC6270s' backgrounds and sprites are one picture to
@@ -562,11 +612,11 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 	if (mode & 0x300) {
 		uint16_t one[FX_WIDTH], two[FX_WIDTH];
 		unsigned const dot = mode & 8 ? 3 : 4;
-		display(&s->vdc[0], width, dot, one);
-		display(&s->vdc[1], width, dot, two);
-		on[LAYER_TILES] = mode & 0x100;
-		on[LAYER_SPRITES] = mode & 0x200;
-		for (unsigned x = 0; x < width; x++) {
+		bool const first = display(&s->vdc[0], width, dot, one), second = display(&s->vdc[1], width, dot, two);
+		bool const any = first || second;
+		on[LAYER_TILES] = any && mode & 0x100;
+		on[LAYER_SPRITES] = any && mode & 0x200;
+		for (unsigned x = 0; any && x < width; x++) {
 			// The second display is in front: the BIOS puts its cursor and text there, over the first's buttons
 			uint16_t a = two[x] & 15 ? two[x] : one[x] & 15 ? one[x] : 0;
 			bool const sprite = a & VDC_SPRITE;
@@ -586,12 +636,7 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 	for (unsigned n = 0; n < 4; n++) {
 		if (mode >> (10 + n) & 1 && s->king[KING_ORDER] >> 3 * n & 7) {
 			uint32_t* const dots = layer[LAYER_KING + n];
-			on[LAYER_KING + n] = true;
-			background(s, n, row, width, dots);
-			unsigned const first = (s->mixer[5 + n / 2] >> 8 * (n & 1) & 255) * 2;
-			for (unsigned x = 0; x < width; x++) {
-				dots[x] = dots[x] == CLEAR || dots[x] & DIRECT ? dots[x] : f->yuv[(dots[x] + first) & 511];
-			}
+			on[LAYER_KING + n] = background(s, f->yuv, n, row, width, dots);
 		}
 	}
 
@@ -636,21 +681,19 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 				continue;
 			}
 			unsigned const set = mixed ? cellophane >> 2 * n & 3 : 0;
+			if (!set) {
+				over(line, layer[n], width);
+				continue;
+			}
 			const uint16_t* const eighths = s->mixer + 14 + 2 * set;
 			for (unsigned x = 0; x < width; x++) {
 				uint32_t const c = layer[n][x];
 				if (c == CLEAR) {
 					continue;
 				}
-				line[x] = !set || c & SOLID ? c : mix(eighths, c, line[x]);
+				line[x] = c & SOLID ? c : mix(eighths, c, line[x]);
 			}
 		}
 	}
-	uint32_t* const out = f->picture + row * FX_WIDTH;
-	uint32_t was = ~line[0], colour = 0;
-	for (unsigned x = 0; x < width; x++) {
-		colour = line[x] == was ? colour : rgb(line[x]);
-		was = line[x];
-		out[x] = colour;
-	}
+	show(f->picture + row * FX_WIDTH, line, width);
 }
