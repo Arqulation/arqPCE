@@ -9,7 +9,7 @@
 #include <string.h>
 
 // A step's shape adds up to this
-#define UNIT 32768
+#define UNIT MIXER_UNIT
 // How slowly the average follows: 2^10 samples at 47.7 kHz, about 7 Hz
 #define REST 10
 
@@ -72,14 +72,14 @@ static int16_t clamp(int64_t v) {
 	return (int16_t) (v < -32768 ? -32768 : v > 32767 ? 32767 : v);
 }
 
-void mixerTake(struct Mixer* m, unsigned samples, int16_t* out) {
+void mixerTake(struct Mixer* m, unsigned samples, int unit, int16_t* out) {
 	for (unsigned i = 0; i < samples; i++) {
 		m->levelLeft += m->left[i];
 		m->levelRight += m->right[i];
 		m->restLeft += (m->levelLeft - m->restLeft) >> REST;
 		m->restRight += (m->levelRight - m->restRight) >> REST;
-		out[2 * i] = clamp((m->levelLeft - m->restLeft) / UNIT);
-		out[2 * i + 1] = clamp((m->levelRight - m->restRight) / UNIT);
+		out[2 * i] = clamp((m->levelLeft - m->restLeft) / unit);
+		out[2 * i + 1] = clamp((m->levelRight - m->restRight) / unit);
 	}
 	memmove(m->left, m->left + samples, (MIXER_ROOM + MIXER_TAPS - samples) * sizeof(*m->left));
 	memmove(m->right, m->right + samples, (MIXER_ROOM + MIXER_TAPS - samples) * sizeof(*m->right));

@@ -87,7 +87,7 @@ static void takeSound(struct Pce* p, int32_t now) {
 	unsigned const frames = (unsigned) end / PCE_SAMPLE;
 	unsigned const room = PCE_SOUND_FRAMES - p->soundFrames;
 	int16_t lost[2 * MIXER_ROOM];
-	mixerTake(&s->mixer, frames, frames <= room ? p->sound + 2 * p->soundFrames : lost);
+	mixerTake(&s->mixer, frames, MIXER_UNIT, frames <= room ? p->sound + 2 * p->soundFrames : lost);
 	p->soundFrames += frames <= room ? frames : 0;
 	psgRebase(&s->psg, (int32_t) frames * (PCE_SAMPLE / 6));
 	s->soundOffset -= (int32_t) frames * PCE_SAMPLE;

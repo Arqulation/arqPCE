@@ -10,7 +10,8 @@
 
 #include <string.h>
 
-// The loudest of each, by ear against the others: nothing gives them
+// How loud a voice can be before the whole is turned down by a fifth, so that two of them have room (fxSoundEnd).
+// Against the tones and the music it's a guess: nothing gives it.
 #define VOICE_LEVEL 20000
 #define MOST 63
 
@@ -105,7 +106,7 @@ void fxSoundEnd(struct Fx* f, int32_t end) {
 	int32_t const all = end + s->soundOffset;
 	unsigned const frames = (unsigned) (all / PCE_SAMPLE);
 	f->soundFrames = frames < MIXER_ROOM ? frames : MIXER_ROOM;
-	mixerTake(&s->mix, f->soundFrames, f->sound);
+	mixerTake(&s->mix, f->soundFrames, MIXER_UNIT * 5 / 4, f->sound);
 	psgRebase(&s->psg, (int32_t) frames * (PCE_SAMPLE / 6));
 	s->soundOffset = all - (int32_t) frames * PCE_SAMPLE;
 }

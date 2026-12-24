@@ -75,8 +75,8 @@ static unsigned sameFast(unsigned blocks) {
 		different += memcmp(&psg, &slow, sizeof psg) || memcmp(&mixer, &slowMixer, sizeof mixer);
 		int16_t out[2 * MIXER_ROOM];
 		unsigned const samples = (unsigned) end / MIXER_PHASES < MIXER_ROOM ? (unsigned) end / MIXER_PHASES : MIXER_ROOM;
-		mixerTake(&mixer, samples, out);
-		mixerTake(&slowMixer, samples, out);
+		mixerTake(&mixer, samples, MIXER_UNIT, out);
+		mixerTake(&slowMixer, samples, MIXER_UNIT, out);
 		psgRebase(&psg, end / MIXER_PHASES * MIXER_PHASES);
 		psgRebase(&slow, end / MIXER_PHASES * MIXER_PHASES);
 	}
@@ -87,7 +87,7 @@ static void run(void) {
 	for (unsigned n = 0; n < SAMPLES; n += 500) {
 		int16_t out[1000];
 		psgRun(&psg, &fast, &mixer, 500 * MIXER_PHASES);
-		mixerTake(&mixer, 500, out);
+		mixerTake(&mixer, 500, MIXER_UNIT, out);
 		psgRebase(&psg, 500 * MIXER_PHASES);
 		for (unsigned i = 0; i < 500; i++) {
 			left[n + i] = out[2 * i];
@@ -206,7 +206,7 @@ int main(void) {
 			psgWrite(&psg, &fast, &mixer, (int32_t) (i * 50 * MIXER_PHASES), 6, i & 1 ? 31 : 0);
 		}
 		psgRun(&psg, &fast, &mixer, 500 * MIXER_PHASES);
-		mixerTake(&mixer, 500, out);
+		mixerTake(&mixer, 500, MIXER_UNIT, out);
 		psgRebase(&psg, 500 * MIXER_PHASES);
 		for (unsigned i = 0; i < 500; i++) {
 			left[n + i] = out[2 * i];

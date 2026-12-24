@@ -9,11 +9,14 @@
 #include "fx/fx.h"
 #include "image.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static unsigned frame;
+static unsigned long clipped, samples;
+static double power;
 static uint64_t hash = 0xCBF29CE484222325; // of every picture and sound
 
 static void add(const void* data, size_t size) {
@@ -98,6 +101,10 @@ int main(int argc, char** argv) {
 		fxInsert(&fx, &disc);
 	}
 	fx.fault = fault;
+	// FXVOLUME=music,voices: percent, to hear one without the other
+	if (getenv("FXVOLUME")) {
+		sscanf(getenv("FXVOLUME"), "%d,%d", &fx.cd.musicVolume, &fx.cd.voiceVolume);
+	}
 	unsigned const frames = argc > 2 ? (unsigned) atoi(argv[2]) : 600, every = argc > 3 ? (unsigned) atoi(argv[3]) : 60;
 	for (frame = 1; frame <= frames && !fx.s.cpu.dead; frame++) {
 		// (and RUN, in turn with them)
@@ -138,6 +145,9 @@ int main(int argc, char** argv) {
 		static int loudest;
 		for (unsigned i = 0; i < 2 * fx.soundFrames; i++) {
 			loudest = abs(fx.sound[i]) > loudest ? abs(fx.sound[i]) : loudest;
+			clipped += fx.sound[i] == 32767 || fx.sound[i] == -32768;
+			power += (double) fx.sound[i] * fx.sound[i];
+			samples++;
 		}
 		if (frame % every) {
 			continue;
@@ -235,6 +245,7 @@ int main(int argc, char** argv) {
 		fwrite(fx.s.ram, 1, sizeof fx.s.ram, ram);
 		fclose(ram);
 	}
+	printf("clipped %lu of %lu samples, average level %.0f\n", clipped, samples, sqrt(power / (samples ? samples : 1)));
 	printf("hash %016llX\n", (unsigned long long) hash);
 	if (fx.s.cpu.dead) {
 		printf("frame %u: the processor stopped at %08X, %08X\n", frame, fx.s.cpu.pc, fx.s.cpu.ecr);

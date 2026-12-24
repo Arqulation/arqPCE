@@ -63,4 +63,5 @@ static inline void mixerPlay(struct Mixer* m, uint32_t time, int32_t left, int32
 // After a save state is put back: a spoilt one's levels brought back into range
 void mixerLoaded(struct Mixer* m);
 // Ends a block of samples samples: writes them to out, 16-bit stereo
-void mixerTake(struct Mixer* m, unsigned samples, int16_t* out);
+void mixerTake(struct Mixer* m, unsigned samples, int unit, int16_t* out); // unit: what's a step of out, MIXER_UNIT as they were added
+#define MIXER_UNIT 32768
