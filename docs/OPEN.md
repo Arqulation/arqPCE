@@ -79,8 +79,6 @@ of trust is the maker's manual, then a measurement on a console. What another em
 - King's copies from the drive go round within a half of a page: a game's film goes on from there. The video's fetches
   are taken to do the same. So does a background's picture: a game has one as big as a half that starts 0x2000 in.
   Whether the voices' do isn't known; they cross into the other half here.
-- A game stopped at its choice of player after nearly three minutes of random buttons, with its program and the drive
-  still going. Other buttons didn't do it. Why isn't known.
 - A game's field, a turned 16-colour picture without a table, has its colours 16 after where the mixer's register 5 says,
   so it's pink here and should be green. What adds the 16 isn't known.
 - King's line interrupt ends when its status is read. A document has it end when the interrupt is turned off and on

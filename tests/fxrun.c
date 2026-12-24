@@ -123,6 +123,10 @@ int main(int argc, char** argv) {
 			}
 			// (the directions stay down, the buttons only for a moment)
 			fx.buttons[0] = frame % 20 < 6 ? pressed : pressed & 0xF00;
+			// The second pad has the same ten frames later: a game for two waits for its player for ever
+			static uint32_t second;
+			second = frame % 20 == 10 ? pressed : second;
+			fx.buttons[1] = (frame + 10) % 20 < 6 ? second : second & 0xF00;
 		}
 		// FXSWAP=frame,disc: the tray opened then, and that disc in it two seconds later
 		static unsigned swapAt;
