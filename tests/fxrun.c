@@ -110,6 +110,20 @@ int main(int argc, char** argv) {
 		// (and RUN, in turn with them)
 		bool const press = argc > 5 && frame > 650 && frame % 100 < 6;
 		fx.buttons[0] = !press ? 0 : frame / 100 & 1 ? 0x80 : (uint32_t) strtoul(argv[5], NULL, 16);
+		// FXPLAY=seed: something else pressed every third of a second, at random but the same each time
+		static uint32_t play, pressed;
+		if (frame == 1 && getenv("FXPLAY")) {
+			play = (uint32_t) atoi(getenv("FXPLAY")) | 1u << 16;
+		}
+		if (play && frame > 1500) { // (the disc is started from the BIOS's menu by then)
+			if (frame % 20 == 0) {
+				static const uint16_t some[16] = { 1, 1, 1, 1, 1, 2, 2, 0x80, 0x100, 0x200, 0x200, 0x400, 0x800, 0x201, 0x101, 0 };
+				play = play * 1664525 + 1013904223;
+				pressed = some[play >> 28];
+			}
+			// (the directions stay down, the buttons only for a moment)
+			fx.buttons[0] = frame % 20 < 6 ? pressed : pressed & 0xF00;
+		}
 		// FXSWAP=frame,disc: the tray opened then, and that disc in it two seconds later
 		static unsigned swapAt;
 		static char swapTo[1024];
@@ -131,6 +145,23 @@ int main(int argc, char** argv) {
 		}
 		fxRunFrame(&fx);
 		add(fx.picture, sizeof fx.picture);
+		// How long the picture stays the same
+		static uint32_t before;
+		static unsigned since = 1;
+		uint32_t now = 0;
+		for (unsigned i = 0; i < sizeof fx.picture / sizeof *fx.picture; i++) {
+			now = now * 31 + fx.picture[i];
+		}
+		if (now != before) {
+			if (frame - since > 1200) {
+				printf("the picture stood still from frame %u to %u\n", since, frame);
+			}
+			before = now;
+			since = frame;
+		}
+		if (frame == frames && frame - since > 1200) {
+			printf("the picture stands still from frame %u to the end\n", since);
+		}
 		add(fx.sound, 4 * fx.soundFrames);
 		// With FXSTATE, every frame starts from a state, loaded over a machine with nothing of its own left
 		if (getenv("FXSTATE")) {

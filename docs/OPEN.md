@@ -65,9 +65,9 @@ of trust is the maker's manual, then a measurement on a console. What another em
 - The blur the HuC6260 can add between lines, and the dot it repeats when its table is touched.
 - The PC-FX, whose BIOS reaches its menu: that the second HuC6270 is in front of the first is inferred from that
   menu. Guesses: the clocks that memory takes, how long a controller's transfer takes, the order of layers with
-  the same priority, and what cellophane "in front" does. A document has the constant colour in front then, but games
-  that set it need each layer mixed with what's behind it, as without it: with the constant their menus stay dark and
-  their titles go. So here it only keeps the constant colour from being the back. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet:
+  the same priority, and which eighths cellophane "in front" uses. A document has the constant colour in front then. A
+  game fades with the first two (the constant's go up as the picture's go down), and every other game that sets it has
+  those two change nothing. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet:
   King's second picture. It isn't simply what's around the first background when that isn't endless: a game has the
   same picture as both, and would show everyone twice. Around a turned one it would change nothing in any game run.
 - The PC-FX's 256-colour mode: a document has bit 6 of the mixer's register 0 give it to the HuC6270s' backgrounds and bit
@@ -76,6 +76,13 @@ of trust is the maker's manual, then a measurement on a console. What another em
 - King's registers, where a document and the games differ: the pages at 0F are bits 0, 4, 8 and 12 (the drive's,
   the backgrounds', the voices' and the video's: in five games those last two differ, and the video is always where
   bit 12 says), and the addresses of backgrounds 2 and 3 are at 28 to 2B.
+- King's copies from the drive go round within a half of a page: a game's film goes on from there. The video's fetches
+  are taken to do the same. So does a background's picture: a game has one as big as a half that starts 0x2000 in.
+  Whether the voices' do isn't known; they cross into the other half here.
+- A game stopped at its choice of player after nearly three minutes of random buttons, with its program and the drive
+  still going. Other buttons didn't do it. Why isn't known.
+- A game's field, a turned 16-colour picture without a table, has its colours 16 after where the mixer's register 5 says,
+  so it's pink here and should be green. What adds the 16 isn't known.
 - King's line interrupt ends when its status is read. A document has it end when the interrupt is turned off and on
   again, but a game turns it on with a handler that only reads the status, and would never leave that handler.
 - The PC-FX's sound: how loud the tones, voices and music are against each other, that the levels of 0 to 63 are
