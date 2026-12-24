@@ -69,6 +69,25 @@ int main(void) {
 	king(0x13, 1);
 	king(0x14, 1);
 
+	// Scrolled 240 lines down, the block's next copy is at line 32, if there is one
+	king(0x31, 240);
+	draw();
+	bool const once = !at(32, 32);
+	king(0x16, 1);
+	draw();
+	check("once, and endless", once && at(32, 32) == 0xFFFFFF && at(47, 47) == 0xFFFFFF && !at(32, 31));
+	king(0x16, 0);
+	king(0x31, 0);
+
+	// The line's interrupt
+	king(0x44, 5);
+	king(0x40, 2);
+	fxKingLine(&fx, 4);
+	bool const early = fxKingRead(&fx, 0, false) & 0x800;
+	fxKingLine(&fx, 5);
+	bool const told = fxKingRead(&fx, 0, false) & 0x800;
+	check("the line's interrupt, until it's read", !early && told && !s->kingEvents);
+
 	// Twice as large about 32,16
 	king(0x12, 0x1001);
 	king(0x38, 0x80);

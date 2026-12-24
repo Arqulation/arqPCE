@@ -11,8 +11,8 @@
 enum {
 	KING_BUS = 0, KING_LINES, KING_BUS_MODE, KING_EXPECTED, KING_BUS_STATUS = 5, KING_BUS_IN, KING_BUS_START, KING_COPY_AT = 9,
 	KING_COPY_LEFT, KING_COPY,
-	KING_READ_AT = 0x0C, KING_WRITE_AT = 0x0D, KING_DATA = 0x0E, KING_PAGES = 0x0F, KING_MODES = 0x10, KING_ORDER = 0x12,
-	KING_PROGRAM_AT = 0x13, KING_PROGRAM = 0x14, KING_PROGRAM_ON = 0x15, KING_ADDRESSES = 0x20, KING_SIZES = 0x2C,
+	KING_READ_AT = 0x0C, KING_WRITE_AT = 0x0D, KING_DATA = FX_KING_DATA, KING_PAGES = 0x0F, KING_MODES = 0x10, KING_ORDER = 0x12,
+	KING_PROGRAM_AT = 0x13, KING_PROGRAM = 0x14, KING_PROGRAM_ON = 0x15, KING_ENDLESS = 0x16, KING_ADDRESSES = 0x20, KING_SIZES = 0x2C,
 	KING_SCROLL = 0x30, KING_TURN = 0x38, KING_VIDEO = 0x40, KING_RASTER = 0x44, KING_VOICES = 0x50, KING_VOICE = 0x51, KING_VOICE_EVENTS = 0x53,
 	KING_VOICE_AT = 0x58
 };
@@ -29,7 +29,7 @@ static uint32_t step(uint32_t* at) {
 // --- The disc drive's bus. King is its initiator, with registers like an NCR 5380's. ---
 
 enum { LINE_SELECT = 2, LINE_IN = 4, LINE_CONTROL = 8, LINE_MESSAGE = 16, LINE_REQUEST = 32, LINE_BUSY = 64, LINE_RESET = 128 };
-enum { EVENT_VOICE = 0x400, EVENT_RASTER = 0x800, EVENT_COPIED = 0x2000, EVENT_PHASE = 0x4000 };
+enum { EVENT_VOICE = 0x400, EVENT_RASTER = FX_KING_RASTER, EVENT_COPIED = 0x2000, EVENT_PHASE = 0x4000 };
 
 // This drive spins its disc up by itself
 void fxDriveReset(struct Fx* f) {
@@ -458,6 +458,7 @@ static void background(const struct FxState* s, unsigned n, unsigned row, unsign
 	unsigned const across = wide >> 3 ? wide >> 3 : 1, words = halfwords[mode];
 	uint32_t const cells = (s->king[base] & 0x1FF) << 10, picture = (s->king[base + 1] & 0x1FF) << 10;
 	unsigned const dots = fetched(s, n, mode);
+	bool const endless = s->king[KING_ENDLESS] >> n & 1; // else it's there once
 	// The first can be turned and scaled: 8.8 fixed point, about a middle
 	bool const turned = !n && s->king[KING_ORDER] >> 12 & 1;
 	const uint32_t* const r = &s->king[KING_TURN];
@@ -470,18 +471,33 @@ static void background(const struct FxState* s, unsigned n, unsigned row, unsign
 			x = (unsigned) (((a * (dx + (int) i) + b * dy) >> 8) + (int16_t) r[4]);
 			y = (unsigned) (((c * (dx + (int) i) + d * dy) >> 8) + (int16_t) r[5]);
 		}
+		if (!endless && (x >= wide || y >= high)) {
+			continue; // (left of it and above it too, which are huge here)
+		}
 		x &= wide - 1;
 		y &= high - 1;
-		if (!(dots >> (x & 7) & 1)) {
+		if (turned) {
+			if (!(dots >> (x & 7) & 1)) {
+				continue;
+			}
+			uint16_t const cell = table ? page[(cells + (y >> 3) * across + (x >> 3)) & 0x3FFFF] : 0;
+			uint32_t const at = picture + (table ? (cell & 0xFFFu) * 8 + (y & 7) : y * across + (x >> 3)) * words;
+			uint32_t const dot = dotAt(page, at, mode, x & 7);
+			out[i] = !table || dot == CLEAR || mode > 2 ? dot : dot | (unsigned) (cell >> 12) << (mode == 1 ? 2 : 4);
 			continue;
 		}
-		if (table) {
-			uint16_t const cell = page[(cells + (y >> 3) * across + (x >> 3)) & 0x3FFFF];
-			uint32_t const dot = dotAt(page, picture + ((cell & 0xFFFu) * 8 + (y & 7)) * words, mode, x & 7);
-			out[i] = dot == CLEAR || dot & DIRECT || mode > 2 ? dot : dot | (unsigned) (cell >> 12) << (mode == 1 ? 2 : 4);
-		} else {
-			out[i] = dotAt(page, picture + (y * across + (x >> 3)) * words, mode, x & 7);
+		// Up to eight dots of a cell at once. Its first dot was looked at above, which the others go with.
+		uint16_t const cell = table ? page[(cells + (y >> 3) * across + (x >> 3)) & 0x3FFFF] : 0;
+		uint32_t const at = picture + (table ? (cell & 0xFFFu) * 8 + (y & 7) : y * across + (x >> 3)) * words;
+		unsigned const colours = !table || mode > 2 ? 0 : (unsigned) (cell >> 12) << (mode == 1 ? 2 : 4);
+		unsigned const from = x & 7, count = 8 - from < width - i ? 8 - from : width - i;
+		for (unsigned k = 0; k < count; k++) {
+			if (dots >> (from + k) & 1) {
+				uint32_t const dot = dotAt(page, at, mode, from + k);
+				out[i + k] = dot == CLEAR ? dot : dot | colours;
+			}
 		}
+		i += count - 1;
 	}
 }
 
@@ -627,7 +643,10 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 		}
 	}
 	uint32_t* const out = f->picture + row * FX_WIDTH;
+	uint32_t was = ~line[0], colour = 0;
 	for (unsigned x = 0; x < width; x++) {
-		out[x] = rgb(line[x]);
+		colour = line[x] == was ? colour : rgb(line[x]);
+		was = line[x];
+		out[x] = colour;
 	}
 }

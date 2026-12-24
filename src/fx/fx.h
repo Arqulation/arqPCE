@@ -145,6 +145,17 @@ struct Fx {
 	unsigned soundFrames;
 	struct PsgFast psgFast;
 	int32_t limit;
+	bool stale; // a port was used in a way that can change what the next use finds, before the limit
+	// The loop the processor is in, if it only waits: see again() in fx.c
+	struct FxLoop {
+		uint32_t at;       // its branch
+		bool changed;      // since it was last there, memory was written or a port used
+		uint8_t times;     // how often it came back with nothing different
+		uint32_t r[32], psw;
+		bool loaded;
+		uint8_t stored;
+		int32_t clock, limit;
+	} loop;
 	// Told of each access to a port nothing answers, for the tests
 	void (*fault)(struct Fx* f, uint32_t code, uint32_t at); // and of each exception and TRAP
 	void (*unknown)(struct Fx* f, uint32_t port, uint32_t value, bool write);
@@ -166,6 +177,11 @@ void fxDrawLine(struct Fx* f, unsigned row);
 void fxColour(struct Fx* f, unsigned n);
 uint32_t fxKingRead(struct Fx* f, unsigned a, bool wide);
 void fxDriveReset(struct Fx* f);
+enum {
+	FX_KING_RASTER = 0x800, // the one of King's events that reading them ends
+	FX_KING_BUS = 5,        // the register with the drive's bus
+	FX_KING_DATA = 0x0E,    // the one that is its memory
+};
 void fxKingLine(struct Fx* f, unsigned line); // at the start of each
 void fxKingRun(struct Fx* f, int32_t now); // the drive, and what it gives King
 void fxKingWrite(struct Fx* f, unsigned a, uint32_t value, bool wide);

@@ -68,7 +68,7 @@ of trust is the maker's manual, then a measurement on a console. What another em
   the same priority, and what cellophane "in front" does. A document has the constant colour in front then, but games
   that set it need each layer mixed with what's behind it, as without it: with the constant their menus stay dark and
   their titles go. So here it only keeps the constant colour from being the back. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet:
-  King's second picture around a turned background, and endless scrolling.
+  King's second picture, taken to be what's around the first background when that isn't endless.
 - King's registers, where a document and the games differ: the pages at 0F are bits 0, 4, 8 and 12 (the drive's,
   the backgrounds', the voices' and the video's: in five games those last two differ, and the video is always where
   bit 12 says), and the addresses of backgrounds 2 and 3 are at 28 to 2B.

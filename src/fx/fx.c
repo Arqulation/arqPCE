@@ -26,6 +26,10 @@ static void updateIrq(struct Fx* f) {
 	struct FxState* const s = &f->s;
 	unsigned const active = waiting(s) & ~s->mask & 0x7F;
 	int level = -1;
+	if (!active) {
+		s->cpu.level = -1;
+		return;
+	}
 	for (unsigned n = 0; active >> n; n++) {
 		// Each source has the level its priority gives it, over 8
 		int const own = 8 + (s->priority[n >> 2] >> 3 * (n & 3) & 7);
@@ -49,6 +53,7 @@ static void setLimit(struct Fx* f) {
 }
 
 static void catchUp(struct Fx* f) {
+	f->stale = false;
 	lineTo(f, f->s.cpu.clock);
 	updateIrq(f);
 	setLimit(f);
@@ -154,9 +159,42 @@ static void timerWrite(struct FxState* s, uint32_t a, uint32_t v) {
 	}
 }
 
+// Programs wait by reading a port over and over. While nothing is due and nothing was touched, the machine is
+// as the last access left it, and these reads leave it so: they need only the value.
+static inline bool settled(const struct Fx* f) {
+	return !f->stale && f->s.cpu.clock < f->limit && f->s.cpu.clock < f->cd.s.partAt;
+}
+
+// Whether reading it changes nothing: King's status, its register 5's low half, the mixer's place, and a pad's
+// status with no transfer just done
+static inline bool onlyTells(const struct FxState* s, uint32_t a, bool wide) {
+	switch (a >> 8) {
+	case 0: return !(a & 0x40) && !s->pad[a >> 7 & 1].done;
+	case 3: return !(a & 4);
+	case 6: return a & 4 ? s->kingSelect == FX_KING_BUS && !(a & 2) && !wide : !(s->kingEvents & FX_KING_RASTER);
+	default: return false;
+	}
+}
+
 static uint32_t portRead(struct Fx* f, uint32_t a, bool wide) {
 	struct FxState* const s = &f->s;
+	if (settled(f)) {
+		bool const tells = onlyTells(s, a, wide);
+		if (a >> 8 == 6 && (tells || (a & 4 && s->kingSelect == FX_KING_DATA))) {
+			f->loop.changed |= !tells;
+			return fxKingRead(f, a & 7, wide);
+		}
+		if (tells && !(a >> 8)) {
+			return padRead(f, a);
+		}
+		if (tells && !wide) {
+			f->loop.changed = true; // the raster's place moves by itself
+			return mixerRead(f, a) & 0xFFFF;
+		}
+	}
+	f->loop.changed = true;
 	catchUp(f);
+	f->stale = !onlyTells(s, a, wide);
 	uint32_t v = 0;
 	switch (a >> 8) {
 	case 0x0: v = padRead(f, a); v = wide && a & 0x40 ? s->pad[a >> 7 & 1].data : v; break;
@@ -189,7 +227,14 @@ static uint32_t portRead(struct Fx* f, uint32_t a, bool wide) {
 
 static void portWrite(struct Fx* f, uint32_t a, uint32_t v, bool wide) {
 	struct FxState* const s = &f->s;
+	// King's memory, and which of its registers is selected: nothing that's due depends on them
+	if (a >> 8 == 6 && (!(a & 4) || s->kingSelect == FX_KING_DATA) && settled(f)) {
+		f->loop.changed |= a & 4 || (!(a & 2) && (v & 0x7F) != s->kingSelect); // waiting programs select the same again
+		fxKingWrite(f, a & 7, v, wide);
+		return;
+	}
 	catchUp(f);
+	f->stale = f->loop.changed = true;
 	switch (a >> 8) {
 	case 0x0:
 		padWrite(f, a, wide ? v & 0xFFFF : v);
@@ -290,6 +335,7 @@ static void slowWrite(struct Fx* f, uint32_t a, uint32_t v, unsigned size) {
 	} \
 	static inline void st##bits(struct Fx* f, uint32_t a, uint32_t value) { \
 		type const v = (type) value; \
+		f->loop.changed = true; \
 		if (__builtin_expect(a < FX_RAM, 1)) { \
 			memcpy(f->s.ram + a, &v, sizeof v); \
 		} else { \
@@ -317,6 +363,41 @@ ACCESS(32, uint32_t)
 #define V810_OUT16(m, c, a, v) portWrite(m, a, (v) & 0xFFFF, false)
 #define V810_OUT32(m, c, a, v) portWrite(m, a, v, true)
 #define V810_MISS(m, c, a) 3 // a guess
+#define V810_AGAIN(m, c, from) again(m, c, from)
+
+// Most of a frame can go by in a loop that waits for an interrupt or the drive. When one comes back to its branch
+// with every register as before and nothing written, it will until something is due, so the clock can go on by whole
+// rounds to just before that. The first such round may have filled the instruction cache; the second takes the time
+// that all the others do.
+static inline void again(struct Fx* f, struct V810* c, uint32_t from) {
+	struct FxLoop* const l = &f->loop;
+	if (l->changed || l->at != from) {
+		l->changed = false;
+		l->at = from;
+		l->times = 0;
+		l->limit = INT32_MIN; // the registers aren't kept until it comes back
+		return;
+	}
+	if (l->limit == f->limit && l->psw == c->psw && l->loaded == c->loaded && l->stored == c->stored && !memcmp(l->r, c->r, sizeof l->r)) {
+		if (++l->times >= 2) {
+			int32_t const round = c->clock - l->clock, due = f->limit < f->cd.s.partAt ? f->limit : f->cd.s.partAt;
+			if (round > 0 && due - c->clock > round && !(c->psw & V810_AE)) {
+				c->clock += (due - c->clock - 1) / round * round;
+			}
+			l->times = 2;
+		}
+		l->clock = c->clock;
+		return;
+	}
+	l->times = 0;
+	l->limit = f->limit;
+	l->psw = c->psw;
+	l->loaded = c->loaded;
+	l->stored = c->stored;
+	l->clock = c->clock;
+	memcpy(l->r, c->r, sizeof l->r);
+}
+
 #include "../cpu/v810.inc"
 
 // --- Time ---
@@ -391,6 +472,7 @@ static void lineTo(struct Fx* f, int32_t now) {
 void fxRunFrame(struct Fx* f) {
 	struct FxState* const s = &f->s;
 	s->frameDone = false;
+	f->stale = f->loop.changed = true; // the clock started again, and a disc may have been changed
 	updateIrq(f);
 	setLimit(f);
 	while (!s->frameDone) {

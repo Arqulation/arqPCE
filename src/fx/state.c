@@ -148,5 +148,6 @@ bool fxLoadState(struct Fx* f, const uint8_t* data, size_t size) {
 	f->videoLine = v.line < 0 || v.line > 262 ? 0 : v.line;
 	memcpy(f->video, v.dots, sizeof v.dots);
 	loaded(f);
+	f->stale = f->loop.changed = true;
 	return true;
 }

@@ -28,7 +28,7 @@ buttons pressed blindly: 101 with a real System Card 3.0, and a Games Express di
 | Fader, saves' memory, CD-ROM² interrupts | Done | `cdtest` | With games |
 | Super System Card | Done | 12 free discs that need it | With games |
 | Arcade Card | Done | One free disc that needs it, and `cdtest` | With games |
-| PC-FX | New: processor, both displays, backgrounds, video, sound, drive, pads, mouse, saves' memory, save states | 20 commercial discs, run 100 seconds with buttons pressed blindly: all get into the game, its menus or its opening. The processor passes 1.5 million checks made from its manual. A state replays exactly (`fxfuzz`), and 740 states with bytes changed at random ran without a memory error | Any game played through, how the sound is balanced, the mouse with a game. docs/OPEN.md has what's inferred |
+| PC-FX | New: processor, both displays, backgrounds, video, sound, drive, pads, mouse, saves' memory, save states | 20 commercial discs, run 100 seconds with buttons pressed blindly: all get into the game, its menus or its opening. The processor passes 1.5 million checks made from its manual. A state replays exactly (`fxfuzz`), and 1,480 states with bytes changed at random ran without a memory error. On a handheld's slow core (one of the Retroid Pocket Classic 6's), 11 discs ran at 80 to 181 frames a second; full speed is 60 | Any game played through, how the sound is balanced, the mouse with a game. docs/OPEN.md has what's inferred |
 
 No game has been played through yet. On a Raspberry Pi 5 and a Retroid Pocket 5, 60 of those cards gave the same
 picture and sound in every frame as on x86-64. The 32-bit ARM build has only run under QEMU, where it gives the same

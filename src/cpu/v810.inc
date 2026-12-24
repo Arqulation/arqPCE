@@ -18,7 +18,14 @@
 // floating-point instructions are given there as ranges, of which the middle is taken, and the bit
 // strings' follow tables 5-12 and 5-13 as a start and so much a word. docs/OPEN.md lists what isn't sure.
 
+//
+// It may also define V810_AGAIN(m, c, from), told of each branch taken backwards, from the address of the branch.
+
 #include <string.h>
+
+#ifndef V810_AGAIN
+#define V810_AGAIN(m, c, from) ((void) 0)
+#endif
 
 #define V810_FLAGS(mask, v) (c->psw = (c->psw & ~(uint32_t) (mask)) | (v))
 #define V810_SZ(v) ((uint32_t) ((v) == 0) | ((uint32_t) (v) >> 31) << 1)
@@ -535,6 +542,9 @@ static inline void V810_NAME(Step)(V810_BUS* m, struct V810* c) {
 		if (V810_NAME(Condition)(c, op >> 9 & 15)) {
 			c->pc = pc + (uint32_t) ((int32_t) (op << 23) >> 23 & ~1);
 			c->clock += 3;
+			if (op & 0x100) {
+				V810_AGAIN(m, c, pc);
+			}
 			break;
 		}
 		goto one;
