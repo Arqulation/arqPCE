@@ -117,6 +117,25 @@ static void interrupts(void) {
 	}
 	check("31 interrupts in a row, INX, NOP and BRA between: X", c->x, 10);
 
+	// A line left active but disabled is looked at once, and is still taken as soon as it's enabled
+	program[18] = 0xFD; // back to the NOP
+	boot(program, sizeof program, three, PCE_PC_ENGINE);
+	c->timerAt = HUC6280_NEVER;
+	c->on[HUC6280_TIMER] = 0;
+	c->off[HUC6280_TIMER] = HUC6280_NEVER;
+	c->disable = 4;
+	c->changed = 7;
+	p->limit = c->clock + 3000;
+	pceCpuRun(p);
+	check("a disabled line is looked at once", c->changed, 0);
+	check("and isn't taken", c->pc >= 0xE000 && c->pc < 0xE100, 1);
+	pceCpuHardwareWrite(p, 0x1FF402, 0);
+	for (unsigned i = 0; i < 3 && c->pc != 0xE120; i++) {
+		p->limit = c->clock + 1;
+		pceCpuRun(p);
+	}
+	check("once it's enabled, it is", c->pc, 0xE120);
+
 	// The count goes past 0 before it starts again, so even a reload of 0 reads as something else
 	c->timerOn = true;
 	c->timerReload = 0;

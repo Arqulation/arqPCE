@@ -270,14 +270,17 @@ static __attribute__((noinline)) bool HUC6280_NAME(Sample)(HUC6280_BUS* m, struc
 	int32_t const t = c->clock - c->cycle;
 	uint8_t const disable = c->disableAt > t ? c->disableBefore : c->disable;
 	unsigned active = 0, changed = 0;
+	bool settled = true;
 	for (unsigned i = 0; i < HUC6280_LINES; i++) {
 		active |= (c->on[i] <= t && t < c->off[i]) << i;
 		changed |= (c->off[i] == HUC6280_NEVER) << i;
-	}
-	if (c->disableAt <= t) {
-		c->changed = changed;
+		settled &= c->off[i] == HUC6280_NEVER ? c->on[i] <= t : c->off[i] <= t;
 	}
 	active &= ~disable;
+	if (c->disableAt <= t) {
+		// A program may leave a line active for good that it has disabled
+		c->changed = settled && !active ? 0 : changed;
+	}
 	if (!active || c->masked) {
 		return false;
 	}
