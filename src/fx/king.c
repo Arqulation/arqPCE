@@ -17,6 +17,12 @@ enum {
 	KING_VOICE_AT = 0x58
 };
 
+// The drive's copies, the video and the backgrounds go round within a half of a page: a film's data is a ring that ends
+// with one, and a picture as big as one can start anywhere in it
+static uint32_t inHalf(uint32_t at, uint32_t by) {
+	return (at & 0x20000) | ((at + by) & 0x1FFFF);
+}
+
 // Bits 0 to 17 of an address count halfwords in a page, 18 to 27 are what's added after each (signed), and
 // bit 31 is the page
 static uint32_t step(uint32_t* at) {
@@ -88,7 +94,7 @@ static void copy(struct Fx* f, int32_t now) {
 	} else {
 		uint32_t* const at = &s->king[KING_COPY_AT];
 		s->kram[(*at & 0x3FFFF) | (s->king[KING_PAGES] & 1) << 18] = (uint16_t) (s->low | v << 8);
-		*at = (*at + 1) & 0x3FFFF;
+		*at = inHalf(*at, 1);
 	}
 	s->half = !s->half;
 	s->king[KING_COPY_LEFT]--;
@@ -179,7 +185,7 @@ static void video(struct Fx* f, unsigned line) {
 	const uint16_t* const page = s->kram + (s->king[KING_PAGES] >> 12 & 1 ? 0x40000 : 0);
 	uint8_t bytes[STRIP_BYTES];
 	for (unsigned i = 0; i < STRIP_BYTES / 2; i++) {
-		uint16_t const v = page[(f->videoAt + i) & 0x3FFFF];
+		uint16_t const v = page[inHalf(f->videoAt, i) & 0x3FFFF];
 		bytes[2 * i] = (uint8_t) v;
 		bytes[2 * i + 1] = (uint8_t) (v >> 8);
 	}
@@ -190,7 +196,7 @@ static void video(struct Fx* f, unsigned line) {
 	f->videoStrips += used != 0;
 	f->videoExact += f->rainbow.exact;
 	f->videoReady[!f->videoShown] = used && f->rainbow.exact;
-	f->videoAt += (used + 1) / 2;
+	f->videoAt = inHalf(f->videoAt, (used + 1) / 2);
 	f->videoLeft = used ? f->videoLeft : 0;
 }
 
@@ -516,7 +522,7 @@ static bool background(const struct FxState* s, const uint32_t* yuv, unsigned n,
 				continue;
 			}
 			uint16_t const cell = table ? page[(cells + (y >> 3) * across + (x >> 3)) & 0x3FFFF] : 0;
-			uint32_t const at = picture + (table ? (cell & 0xFFFu) * 8 + (y & 7) : y * across + (x >> 3)) * words;
+			uint32_t const at = inHalf(picture, (table ? (cell & 0xFFFu) * 8 + (y & 7) : y * across + (x >> 3)) * words);
 			uint32_t const dot = dotAt(page, at, mode, x & 7);
 			unsigned const colours = !table || mode > 2 ? 0 : (unsigned) (cell >> 12) << (mode == 1 ? 2 : 4);
 			out[i] = dot == CLEAR || dot & DIRECT ? dot : yuv[((dot | colours) + first) & 511];
@@ -524,7 +530,7 @@ static bool background(const struct FxState* s, const uint32_t* yuv, unsigned n,
 		}
 		// Up to eight dots of a cell at once. Its first dot was looked at above, which the others go with.
 		uint16_t const cell = table ? page[(cells + (y >> 3) * across + (x >> 3)) & 0x3FFFF] : 0;
-		uint32_t const at = picture + (table ? (cell & 0xFFFu) * 8 + (y & 7) : y * across + (x >> 3)) * words;
+		uint32_t const at = inHalf(picture, (table ? (cell & 0xFFFu) * 8 + (y & 7) : y * across + (x >> 3)) * words);
 		unsigned const colours = !table || mode > 2 ? 0 : (unsigned) (cell >> 12) << (mode == 1 ? 2 : 4);
 		unsigned const from = x & 7, count = 8 - from < width - i ? 8 - from : width - i;
 		uint32_t eight[8];
@@ -620,9 +626,10 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 			// The second display is in front: the BIOS puts its cursor and text there, over the first's buttons
 			uint16_t a = two[x] & 15 ? two[x] : one[x] & 15 ? one[x] : 0;
 			bool const sprite = a & VDC_SPRITE;
-			if (sprite && mode & 0x80) {
-				// 256 colours: the first display has the upper four bits of a dot's number, the second the lower
-				a = (uint16_t) (VDC_SPRITE | (one[x] & VDC_SPRITE ? one[x] & 15 : 0) << 4 | (two[x] & VDC_SPRITE ? two[x] & 15 : 0));
+			if (mode & 0x80 && one[x] & two[x] & VDC_SPRITE && one[x] & 15 && two[x] & 15) {
+				// 256 colours: the first display has the upper four bits of a dot's number, the second the lower. Where
+				// only one has a sprite it's as ever: a game has some of its people in one display only.
+				a = (uint16_t) (VDC_SPRITE | (one[x] & 15) << 4 | (two[x] & 15));
 			}
 			layer[LAYER_TILES][x] = layer[LAYER_SPRITES][x] = CLEAR;
 			if (a) {
@@ -693,6 +700,12 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 				}
 				line[x] = c & SOLID ? c : mix(eighths, c, line[x]);
 			}
+		}
+	}
+	// In front, the constant colour is mixed with all of it, by the first two eighths: a game's fades
+	if (mixed && front && (s->mixer[16] || s->mixer[17] != 0x888)) {
+		for (unsigned x = 0; x < width; x++) {
+			line[x] = mix(s->mixer + 16, constant, line[x]);
 		}
 	}
 	show(f->picture + row * FX_WIDTH, line, width);
