@@ -70,6 +70,8 @@ of trust is the maker's manual, then a measurement on a console. What another em
   those two change nothing. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet:
   King's second picture. It isn't simply what's around the first background when that isn't endless: a game has the
   same picture as both, and would show everyone twice. Around a turned one it would change nothing in any game run.
+- The mixer's register 14: each layer's mix counts whether or not bit 14 is set. A document has that bit turn all of it
+  on. But the BIOS and seven games set mixes without it, and their maps, menus and boxes are only right with them.
 - The PC-FX's 256-colour mode: a document has bit 6 of the mixer's register 0 give it to the HuC6270s' backgrounds and bit
   7 to their sprites. Bit 7 does. With bit 6 set two games' backgrounds are right in 16 colours and wrong in 256, one of
   them with the second display's off, so it does nothing here.

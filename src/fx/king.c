@@ -687,7 +687,8 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 			if (!on[n] || (priority & 7) != p) {
 				continue;
 			}
-			unsigned const set = mixed ? cellophane >> 2 * n & 3 : 0;
+			// (whether or not the constant colour is mixed in too, which is all that bit 14 is about: games set only this)
+			unsigned const set = cellophane >> 2 * n & 3;
 			if (!set) {
 				over(line, layer[n], width);
 				continue;
