@@ -1,7 +1,8 @@
 # arqPCE
 
-A libretro core, with its own standalone app, for NEC's PC Engine, TurboGrafx-16 and SuperGrafx, for ARM and
-x86 handhelds. It plays HuCards and CD-ROM² discs, with the Super System Card's and the Arcade Card's memory.
+A libretro core, with its own standalone app, for NEC's PC Engine, TurboGrafx-16, SuperGrafx and PC-FX,
+for ARM and x86 handhelds. It plays HuCards and CD-ROM² discs, with the Super System Card's and the Arcade Card's
+memory, and the PC-FX's discs.
 
 It's written from the makers' manuals for the chips and from measurements on consoles, not from another
 emulator's code.
@@ -27,7 +28,7 @@ buttons pressed blindly: 101 with a real System Card 3.0, and a Games Express di
 | Fader, saves' memory, CD-ROM² interrupts | Done | `cdtest` | With games |
 | Super System Card | Done | 12 free discs that need it | With games |
 | Arcade Card | Done | One free disc that needs it, and `cdtest` | With games |
-| PC-FX | Not started | | |
+| PC-FX | New: processor, both displays, backgrounds, video, sound, drive, pads, mouse, saves' memory, save states | 20 commercial discs, run 100 seconds with buttons pressed blindly: all get into the game, its menus or its opening. The processor passes 1.5 million checks made from its manual. A state replays exactly (`fxfuzz`), and 740 states with bytes changed at random ran without a memory error | Any game played through, how the sound is balanced, the mouse with a game. docs/OPEN.md has what's inferred |
 
 No game has been played through yet. On a Raspberry Pi 5 and a Retroid Pocket 5, 60 of those cards gave the same
 picture and sound in every frame as on x86-64. The 32-bit ARM build has only run under QEMU, where it gives the same
@@ -59,6 +60,8 @@ Discs need a System Card, dumped from your own, in the frontend's system folder:
 The first of these that's there is used, unless the System Card option picks another. A Games Express disc takes its
 own card first, with the memory a Duo has built in.
 
+A PC-FX disc is known by itself, and needs that console's BIOS there instead: `pcfx.rom`.
+
 ## Options
 
 - **System**: Mode, Console and System Card. Exact does everything when the console does. Balanced draws the picture a
@@ -71,6 +74,8 @@ own card first, with the memory a Duo has built in.
 - **Media and Saves**: CD-ROM Memory (an Arcade Card, a Super System Card or neither), Disc Speed, and how discs in
   archives are read.
 
+With a PC-FX disc only the volumes, Mouse Speed, Disc Speed and Archives apply, so the others aren't listed.
+
 ## Controls
 
 | Pad | RetroPad |
@@ -79,6 +84,7 @@ own card first, with the memory a Duo has built in.
 | I, II | A, B |
 | III, IV, V, VI | Y, X, L, R |
 | Select, Run | Select, Start |
+| The PC-FX pad's switches 1 and 2 | L2, R2: a press moves the switch, and it stays there |
 
 ## Building
 
@@ -96,6 +102,8 @@ That makes `arq_pce_libretro.so`. Add `-DARQ_PCE_APP=ON` for the app, `arq_pce`,
     ./build/cdtest                                             # the CD-ROM² unit, with a disc made up for it
     ./build/psgtest                                            # the sound generator
     ./build/chiptest                                           # interrupts, card banks, the SuperGrafx
+    ./build/fxrun pcfx.rom 6000 600 game.cue                   # a PC-FX disc
+    ./build/fxfuzz                                             # the PC-FX's save states
     ./build/padtest                                            # the controllers
     ./build/ssttest <SingleStepTests>/v1                       # the processor
     ./build/coretest build/arq_pce_libretro.so game.pce        # the libretro core and its states

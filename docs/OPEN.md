@@ -56,8 +56,7 @@ of trust is the maker's manual, then a measurement on a console. What another em
 
 ## Not done
 
-- The PC-FX: a later stage (docs/PLAN.md).
-- The V810, before anything runs on it: the manual says a search for a bit leaves its address "1 bit before" the
+- The V810: the manual says a search for a bit leaves its address "1 bit before" the
   one found. Taken as the bit after it in the search's direction, which is what its count of the bits left says.
   Taking an interrupt has no clocks given (15 used, as for a TRAP), and the floating-point instructions' are ranges
   (the middle used). A result too large keeps its exponent less 192, which is IEEE 754's rule and not the manual's.
@@ -68,8 +67,8 @@ of trust is the maker's manual, then a measurement on a console. What another em
   menu. Guesses: the clocks that memory takes, how long a controller's transfer takes, the order of layers with
   the same priority, and what cellophane "in front" does. A document has the constant colour in front then, but games
   that set it need each layer mixed with what's behind it, as without it: with the constant their menus stay dark and
-  their titles go. So here it only keeps the constant colour from being the back. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet: save
-  states, King's second picture around a turned background, and endless scrolling.
+  their titles go. So here it only keeps the constant colour from being the back. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet:
+  King's second picture around a turned background, and endless scrolling.
 - King's registers, where a document and the games differ: the pages at 0F are bits 0, 4, 8 and 12 (the drive's,
   the backgrounds', the voices' and the video's: in five games those last two differ, and the video is always where
   bit 12 says), and the addresses of backgrounds 2 and 3 are at 28 to 2B.

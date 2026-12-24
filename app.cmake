@@ -11,7 +11,7 @@ set(APP_VERSION 0.1)
 set(APP_BUILD_OPTION ARQ_PCE_APP)
 set(APP_BUILD_TARGET arq_pce-app)
 # For the desktop: what it is, and the files it opens.
-set(APP_COMMENT "PC Engine, TurboGrafx-16 and SuperGrafx emulator")
+set(APP_COMMENT "PC Engine, TurboGrafx-16, SuperGrafx and PC-FX emulator")
 set(APP_MIME application/x-cue application/x-chd application/zip)
 # The console's screen: the window is a multiple of it before a game says its own.
 set(APP_WINDOW 292 224)
@@ -20,15 +20,16 @@ set(APP_EXTENSIONS pce sgx cue chd ccd iso m3u zip 7z)
 set(APP_ARCHIVED pce sgx cue ccd iso)
 # The systems: each one's key (its folder setting is <key>_folder), name, and the folder names it's
 # found by in the Games folder (its key and these, any case).
-set(APP_SYSTEMS pcengine pcenginecd supergrafx)
+set(APP_SYSTEMS pcengine pcenginecd supergrafx pcfx)
 set(APP_SYSTEM_pcengine "PC Engine" pce tg16 turbografx "nec pc engine" "turbografx-16")
 set(APP_SYSTEM_pcenginecd "PC Engine CD" pcecd tg16cd tgcd turbografxcd "nec pc engine cd" "turbografx-cd")
 set(APP_SYSTEM_supergrafx "SuperGrafx" sgx "nec supergrafx")
+set(APP_SYSTEM_pcfx "PC-FX" "pc-fx" "nec pc-fx")
 # The keyboard's default keys, as SDL names them (NONE for none), in libretro's order: B, Y, Select,
 # Start, Up, Down, Left, Right, A, X, L, R, L2, R2, L3, R3. APP_BUTTON_NAMES names them in the menus,
 # - for one the core doesn't use, and APP_BUTTON_ORDER lists them by libretro's numbers.
 set(APP_KEYS Z A BACKSPACE RETURN UP DOWN LEFT RIGHT X S Q W NONE NONE NONE NONE)
-set(APP_BUTTON_NAMES II III Select Run "D-Pad Up" "D-Pad Down" "D-Pad Left" "D-Pad Right" I IV V VI - - - -)
+set(APP_BUTTON_NAMES II III Select Run "D-Pad Up" "D-Pad Down" "D-Pad Left" "D-Pad Right" I IV V VI "Switch 1" "Switch 2" - -)
 # I, II, III to VI, Run, Select, then the D-pad.
 set(APP_BUTTON_ORDER 8 0 1 9 10 11 3 2 4 5 6 7 12 13 14 15)
 # Help texts that name the console's buttons and what the app draws over its picture.

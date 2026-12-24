@@ -23,5 +23,10 @@ bool discsOpen(const char* path);
 void discsClose(void);
 // A System Card from the system folder, by the option and the disc; free it. NULL, with the player told, if there's none.
 uint8_t* discsCard(size_t* size, bool* american, bool* express);
+// The PC-FX's BIOS from there, the same
+uint8_t* discsBios(size_t* size);
+struct PceDisc discsFirst(void);
+// The drive that swapped discs go in, when it's not discsInsert's
+void discsDrive(struct Cd* drive);
 // Plugs the unit in and the disc into it. express: the card is the Games Express one.
 bool discsInsert(struct Pce* p, bool express);

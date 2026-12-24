@@ -5,6 +5,7 @@
 #include "discs.h"
 #include "options.h"
 #include "pce.h"
+#include "pcfx.h"
 
 #include <file/archive_file.h>
 #include <file/file_path.h>
@@ -16,7 +17,7 @@
 #include <strings.h>
 
 // The libretro core: the PC Engine, the TurboGrafx-16 and the SuperGrafx, playing HuCards and
-// CD-ROM² discs.
+// CD-ROM² discs, and the PC-FX, playing its own.
 
 static retro_environment_t environ_cb;
 static retro_video_refresh_t video_cb;
@@ -26,6 +27,8 @@ static retro_input_state_t input_state_cb;
 
 static struct Pce pce;
 static bool loaded;
+static bool isFx; // what's loaded runs on the PC-FX, and pce isn't used
+static struct PcfxFrame fxFrame;
 
 #define CARD_EXTENSIONS "pce|sgx"
 #define EXTENSIONS CARD_EXTENSIONS "|" DISC_EXTENSIONS "|zip|7z"
@@ -162,7 +165,22 @@ void retro_get_system_info(struct retro_system_info* info) {
 	info->block_extract = true;
 }
 
+// The options that only a PC Engine has aren't listed for a PC-FX disc
+static void showOptions(void) {
+	static const char* const names[] = {
+		"arq_pce_mode", "arq_pce_model", "arq_pce_system_card", "arq_pce_crop", "arq_pce_sound_chip", "arq_pce_multitap", "arq_pce_cd_memory",
+	};
+	for (unsigned i = 0; i < sizeof names / sizeof *names; i++) {
+		struct retro_core_option_display const d = { names[i], !isFx };
+		environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, (void*) &d);
+	}
+}
+
 static struct retro_game_geometry geometryNow(void) {
+	if (isFx) {
+		unsigned const width = fxFrame.width ? fxFrame.width : 256, height = fxFrame.height ? fxFrame.height : 240;
+		return (struct retro_game_geometry) { width, height, PCE_MAX_WIDTH, PCE_MAX_HEIGHT, (float) (1024 * (2.0 / 7) / height) };
+	}
 	return (struct retro_game_geometry) { pce.width ? pce.width : 256, pce.height ? pce.height : 224, PCE_MAX_WIDTH, PCE_MAX_HEIGHT,
 		(float) (pce.width ? pce.aspect : 1024 * (2.0 / 7) / 224) };
 }
@@ -194,6 +212,31 @@ static const struct Button {
 	{ RETRO_DEVICE_ID_JOYPAD_L, PCE_V, "V" },
 	{ RETRO_DEVICE_ID_JOYPAD_R, PCE_VI, "VI" },
 };
+// The PC-FX's pad, which always has six. Its two switches stay where they are put: a press moves one.
+static const struct FxButton {
+	unsigned id;
+	uint32_t bit;
+	const char* name;
+} fxButtons[] = {
+	{ RETRO_DEVICE_ID_JOYPAD_UP, 0x100, "Up" },
+	{ RETRO_DEVICE_ID_JOYPAD_DOWN, 0x400, "Down" },
+	{ RETRO_DEVICE_ID_JOYPAD_LEFT, 0x800, "Left" },
+	{ RETRO_DEVICE_ID_JOYPAD_RIGHT, 0x200, "Right" },
+	{ RETRO_DEVICE_ID_JOYPAD_A, 1, "I" },
+	{ RETRO_DEVICE_ID_JOYPAD_B, 2, "II" },
+	{ RETRO_DEVICE_ID_JOYPAD_Y, 4, "III" },
+	{ RETRO_DEVICE_ID_JOYPAD_X, 8, "IV" },
+	{ RETRO_DEVICE_ID_JOYPAD_L, 0x10, "V" },
+	{ RETRO_DEVICE_ID_JOYPAD_R, 0x20, "VI" },
+	{ RETRO_DEVICE_ID_JOYPAD_SELECT, 0x40, "Select" },
+	{ RETRO_DEVICE_ID_JOYPAD_START, 0x80, "Run" },
+	{ RETRO_DEVICE_ID_JOYPAD_L2, 0x1000, "Switch 1" },
+	{ RETRO_DEVICE_ID_JOYPAD_R2, 0x4000, "Switch 2" },
+};
+#define FX_BUTTONS (sizeof fxButtons / sizeof *fxButtons)
+#define FX_SWITCHES 0x5000u
+#define FX_PLAYERS 2
+static uint32_t switches[FX_PLAYERS], switchesHeld[FX_PLAYERS];
 #define BUTTONS (sizeof buttons / sizeof *buttons)
 #define BUTTONS_OF_TWO 8 // how many of them a two-button pad has
 
@@ -204,7 +247,12 @@ static bool secondHeld; // another player than the first has pressed something
 static void describeButtons(void) {
 	struct retro_input_descriptor descriptors[PCE_PLAYERS * BUTTONS + 1];
 	size_t n = 0;
-	for (unsigned port = 0; port < PCE_PLAYERS; port++) {
+	for (unsigned port = 0; isFx && port < FX_PLAYERS; port++) {
+		for (size_t i = 0; i < FX_BUTTONS && (devices[port] == RETRO_DEVICE_JOYPAD || devices[port] == PCE_DEVICE_PAD6); i++) {
+			descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_JOYPAD, 0, fxButtons[i].id, fxButtons[i].name };
+		}
+	}
+	for (unsigned port = 0; !isFx && port < PCE_PLAYERS; port++) {
 		size_t const count = devices[port] == RETRO_DEVICE_JOYPAD ? BUTTONS_OF_TWO : devices[port] == PCE_DEVICE_PAD6 ? BUTTONS : 0;
 		for (size_t i = 0; i < count; i++) {
 			descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_JOYPAD, 0, buttons[i].id, buttons[i].name };
@@ -235,16 +283,48 @@ void retro_set_controller_port_device(unsigned port, unsigned device) {
 	}
 }
 
+static void moveMouse(unsigned port, int* x, int* y) {
+	mouseRestX[port] += input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) * mouseSpeed;
+	mouseRestY[port] += input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y) * mouseSpeed;
+	*x = mouseRestX[port] / 100;
+	*y = mouseRestY[port] / 100;
+	mouseRestX[port] %= 100;
+	mouseRestY[port] %= 100;
+}
+
+static void readFxControllers(void) {
+	for (unsigned port = 0; port < FX_PLAYERS; port++) {
+		uint32_t held = 0;
+		int x = 0, y = 0;
+		if (devices[port] == RETRO_DEVICE_MOUSE) {
+			moveMouse(port, &x, &y);
+			held |= input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) ? 0x10000 : 0;
+			held |= input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) ? 0x20000 : 0;
+		} else if (devices[port] != RETRO_DEVICE_NONE) {
+			for (size_t i = 0; i < FX_BUTTONS; i++) {
+				held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, fxButtons[i].id) ? fxButtons[i].bit : 0;
+			}
+			held &= ~((held & 0x500) == 0x500 ? 0x500u : 0) & ~((held & 0xA00) == 0xA00 ? 0xA00u : 0);
+			switches[port] ^= held & ~switchesHeld[port] & FX_SWITCHES;
+			switchesHeld[port] = held & FX_SWITCHES;
+			held = (held & ~FX_SWITCHES) | switches[port];
+		}
+		pcfxPort(port, devices[port] == RETRO_DEVICE_MOUSE ? PCFX_MOUSE : devices[port] == RETRO_DEVICE_NONE ? PCFX_NOTHING : PCFX_PAD, held, x, y);
+	}
+}
+
 static void readControllers(void) {
+	if (isFx) {
+		readFxControllers();
+		return;
+	}
 	for (unsigned port = 0; port < PCE_PLAYERS; port++) {
 		uint16_t held = 0;
 		if (devices[port] == RETRO_DEVICE_MOUSE) {
-			mouseRestX[port] += input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) * mouseSpeed;
-			mouseRestY[port] += input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y) * mouseSpeed;
-			pce.motionX[port] = (int16_t) (mouseRestX[port] / 100);
-			pce.motionY[port] = (int16_t) (mouseRestY[port] / 100);
-			mouseRestX[port] %= 100;
-			mouseRestY[port] %= 100;
+			int x, y;
+			moveMouse(port, &x, &y);
+			pce.motionX[port] = (int16_t) x;
+			pce.motionY[port] = (int16_t) y;
 			held |= input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) ? PCE_I : 0;
 			held |= input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) ? PCE_II : 0;
 			held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START) ? PCE_RUN : 0;
@@ -275,18 +355,21 @@ static void readOptions(void) {
 	pceSetCentredSound(&pce, optionIs(environ_cb, "arq_pce_sound_chip", "huc6280a"));
 	static const struct OptionChoice speeds[] = { { "50", 50 }, { "75", 75 }, { "100", 100 }, { "150", 150 }, { "200", 200 } };
 	mouseSpeed = optionChoice(environ_cb, "arq_pce_mouse_speed", speeds, sizeof speeds / sizeof *speeds, 100);
-	if (pce.cd) {
+	struct Cd* const drive = isFx ? pcfxDrive() : pce.cd;
+	if (drive) {
 		static const struct OptionChoice volumes[] = { { "0", 0 }, { "25", 25 }, { "50", 50 }, { "75", 75 }, { "100", 100 }, { "125", 125 },
 			{ "150", 150 }, { "200", 200 } };
-		pce.cd->musicVolume = optionChoice(environ_cb, "arq_pce_cd_volume", volumes, 8, 100);
-		pce.cd->voiceVolume = optionChoice(environ_cb, "arq_pce_adpcm_volume", volumes, 8, 100);
-		pce.cd->quick = optionIs(environ_cb, "arq_pce_cd_speed", "fast");
+		drive->musicVolume = optionChoice(environ_cb, "arq_pce_cd_volume", volumes, 8, 100);
+		drive->voiceVolume = optionChoice(environ_cb, "arq_pce_adpcm_volume", volumes, 8, 100);
+		drive->quick = optionIs(environ_cb, "arq_pce_cd_speed", "fast");
 	}
 	plugIn();
 }
 
 void retro_reset(void) {
-	if (loaded) {
+	if (loaded && isFx) {
+		pcfxReset();
+	} else if (loaded) {
 		pceReset(&pce);
 	}
 }
@@ -298,6 +381,19 @@ void retro_run(void) {
 	}
 	input_poll_cb();
 	readControllers();
+	if (isFx) {
+		unsigned const width = fxFrame.width, height = fxFrame.height;
+		pcfxRun(&fxFrame);
+		if (fxFrame.width != width || fxFrame.height != height) {
+			struct retro_game_geometry g = geometryNow();
+			environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &g);
+		}
+		if (fxFrame.soundFrames) {
+			audio_batch_cb(fxFrame.sound, fxFrame.soundFrames);
+		}
+		video_cb(fxFrame.picture, fxFrame.width, fxFrame.height, fxFrame.pitch * sizeof(uint32_t));
+		return;
+	}
 	unsigned const width = pce.width, height = pce.height;
 	double const aspect = pce.aspect;
 	pceRunFrame(&pce);
@@ -362,6 +458,17 @@ static void say(const char* text) {
 static void describeMemory(void) {
 	static struct retro_memory_descriptor d[4];
 	unsigned n = 0;
+	if (isFx) {
+		size_t ram, internal, all;
+		uint8_t* const memory = pcfxRam(&ram);
+		uint8_t* const saves = pcfxSaves(&internal, &all);
+		d[n++] = (struct retro_memory_descriptor) { RETRO_MEMDESC_SYSTEM_RAM, memory, 0, 0, 0, 0, ram, NULL };
+		d[n++] = (struct retro_memory_descriptor) { RETRO_MEMDESC_SAVE_RAM, saves, 0, 0xE0000000, 0, 0, internal, NULL };
+		d[n++] = (struct retro_memory_descriptor) { RETRO_MEMDESC_SAVE_RAM, saves + internal, 0, 0xE8000000, 0, 0, all - internal, NULL };
+		struct retro_memory_map map = { d, n };
+		environ_cb(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &map);
+		return;
+	}
 	d[n++] = (struct retro_memory_descriptor) { RETRO_MEMDESC_SYSTEM_RAM, pce.s.ram, 0, 0x1F0000, 0, 0,
 		pce.model == PCE_SUPERGRAFX ? PCE_RAM : 0x2000, NULL };
 	d[n++] = (struct retro_memory_descriptor) { RETRO_MEMDESC_SAVE_RAM, pce.s.backup, 0, 0x1EE000, 0, 0, PCE_BACKUP, NULL };
@@ -378,7 +485,12 @@ static void describeMemory(void) {
 // Whether what's loaded is a disc, for the app's achievements
 bool arqPceDisc(void);
 bool arqPceDisc(void) {
-	return loaded && pce.cd;
+	return loaded && (isFx || pce.cd);
+}
+
+bool arqPceFx(void);
+bool arqPceFx(void) {
+	return loaded && isFx;
 }
 
 static enum PceModel modelFor(enum PceModel automatic) {
@@ -392,6 +504,18 @@ static bool loadDisc(const char* path) {
 		return false;
 	}
 	size_t size = 0;
+	struct PceDisc const first = discsFirst();
+	if (pcfxIs(&first)) {
+		uint8_t* const bios = discsBios(&size);
+		isFx = bios && pcfxLoad(bios, size, &first);
+		free(bios);
+		if (isFx) {
+			discsDrive(pcfxDrive());
+		} else {
+			discsClose();
+		}
+		return isFx;
+	}
 	bool american = false, express = false;
 	uint8_t* const card = discsCard(&size, &american, &express);
 	bool const ok = card && pceLoad(&pce, card, size, modelFor(american ? PCE_TURBOGRAFX : PCE_PC_ENGINE)) && discsInsert(&pce, express);
@@ -437,7 +561,10 @@ static bool loadCard(const struct retro_game_info* game) {
 }
 
 bool retro_load_game(const struct retro_game_info* game) {
-	loaded = false;
+	loaded = isFx = false;
+	fxFrame = (struct PcfxFrame) { NULL };
+	memset(switches, 0, sizeof switches);
+	memset(switchesHeld, 0, sizeof switchesHeld);
 	if (!game || (!game->data && !game->path)) {
 		return false;
 	}
@@ -451,6 +578,7 @@ bool retro_load_game(const struct retro_game_info* game) {
 	loaded = true;
 	secondHeld = false;
 	readOptions();
+	showOptions();
 	describeButtons();
 	describeMemory();
 	return true;
@@ -465,9 +593,13 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info* info, 
 
 void retro_unload_game(void) {
 	if (loaded) {
-		pceUnload(&pce);
+		if (isFx) {
+			pcfxUnload();
+		} else {
+			pceUnload(&pce);
+		}
 		discsClose();
-		loaded = false;
+		loaded = isFx = false;
 	}
 }
 
@@ -476,12 +608,17 @@ unsigned retro_get_region(void) {
 }
 
 size_t retro_serialize_size(void) {
-	return loaded ? pceStateSize(&pce) : 0;
+	return !loaded ? 0 : isFx ? pcfxStateSize() : pceStateSize(&pce);
 }
 
 bool retro_serialize(void* data, size_t size) {
-	if (!loaded || size < pceStateSize(&pce)) {
+	if (!loaded || size < retro_serialize_size()) {
 		return false;
+	}
+	if (isFx) {
+		pcfxSave(data);
+		memset((uint8_t*) data + pcfxStateSize(), 0, size - pcfxStateSize());
+		return true;
 	}
 	// The frontend compares and keeps all of it, whatever this one needs
 	size_t const took = pceSave(&pce, data);
@@ -490,7 +627,7 @@ bool retro_serialize(void* data, size_t size) {
 }
 
 bool retro_unserialize(const void* data, size_t size) {
-	return loaded && pceLoadState(&pce, data, size);
+	return loaded && (isFx ? pcfxLoadState(data, size) : pceLoadState(&pce, data, size));
 }
 
 void retro_cheat_reset(void) {
@@ -502,12 +639,27 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code) {
 	(void) code;
 }
 
+static void* fxMemory(unsigned id, size_t* size) {
+	size_t internal;
+	*size = 0;
+	return id == RETRO_MEMORY_SAVE_RAM ? pcfxSaves(&internal, size) : id == RETRO_MEMORY_SYSTEM_RAM ? pcfxRam(size) : NULL;
+}
+
 void* retro_get_memory_data(unsigned id) {
+	size_t size;
+	if (loaded && isFx) {
+		return fxMemory(id, &size);
+	}
 	return !loaded ? NULL : id == RETRO_MEMORY_SAVE_RAM ? pce.s.backup : id == RETRO_MEMORY_SYSTEM_RAM ? pce.s.ram
 		: id == RETRO_MEMORY_VIDEO_RAM ? (void*) pce.s.vdc[0].vram : NULL;
 }
 
 size_t retro_get_memory_size(unsigned id) {
+	size_t size;
+	if (loaded && isFx) {
+		fxMemory(id, &size);
+		return size;
+	}
 	return !loaded ? 0 : id == RETRO_MEMORY_SAVE_RAM ? PCE_BACKUP : id == RETRO_MEMORY_SYSTEM_RAM
 		? (pce.model == PCE_SUPERGRAFX ? PCE_RAM : 0x2000) : id == RETRO_MEMORY_VIDEO_RAM ? sizeof pce.s.vdc[0].vram : 0;
 }

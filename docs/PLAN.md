@@ -58,7 +58,7 @@ come next.
 7. **CD-ROM²**: the drive, music, ADPCM, backup RAM, then the Super System Card's RAM and the Arcade Card, on
    Arqulators' disc reader. Test: `cdtest`, with a disc made up for it; Brandwood's test programs; the free discs,
    started by a stand-in for the System Card written for that. Then a System Card and games, on their owner's machine.
-8. **PC-FX** (later): the V810, the HuC6261, HuC6271, HuC6272 and HuC6273, beside two of this HuC6270. The
+8. **PC-FX** (running games): the V810, the HuC6261, HuC6271, HuC6272 and HuC6273, beside two of this HuC6270. The
    V810 would go in Arqulators, whether or not the Virtual Boy ends up here.
 
 ## What's shared

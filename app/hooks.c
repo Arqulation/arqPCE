@@ -8,11 +8,12 @@
 
 // libretro.c's: whether a disc is loaded
 bool arqPceDisc(void);
+bool arqPceFx(void); // and whether it's a PC-FX's
 
 static uint32_t cheevosConsole(const uint8_t* data, size_t size) {
 	(void) data;
 	(void) size;
-	return arqPceDisc() ? RC_CONSOLE_PC_ENGINE_CD : RC_CONSOLE_PC_ENGINE;
+	return arqPceFx() ? RC_CONSOLE_PCFX : arqPceDisc() ? RC_CONSOLE_PC_ENGINE_CD : RC_CONSOLE_PC_ENGINE;
 }
 
 const struct AppHooks appHooks = {

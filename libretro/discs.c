@@ -17,7 +17,7 @@
 #include <strings.h>
 
 static retro_environment_t environ_cb;
-static struct Pce* pce;       // while it has the unit
+static struct Cd* drive;      // what they go in
 static struct Disc* disc;
 static struct Archive* archive;
 static char imagePath[4096];  // what discOpenIndex opens
@@ -35,11 +35,11 @@ static void say(const char* text) {
 
 static bool setEject(bool eject) {
 	trayOpen = eject;
-	if (!pce || !pce->cd) {
+	if (!drive) {
 		return true;
 	}
 	if (eject) {
-		cdChangeDisc(pce, NULL);
+		cdChangeDisc(drive, NULL);
 		return true;
 	}
 	if (disc) {
@@ -49,9 +49,9 @@ static bool setEject(bool eject) {
 		: discIndex < discs && added[discIndex - listed][0] ? discOpen(added[discIndex - listed]) : NULL;
 	if (disc) {
 		struct PceDisc const d = imageDisc(disc);
-		cdChangeDisc(pce, &d);
+		cdChangeDisc(drive, &d);
 	} else {
-		cdChangeDisc(pce, NULL);
+		cdChangeDisc(drive, NULL);
 	}
 	return true;
 }
@@ -162,7 +162,7 @@ bool discsOpen(const char* path) {
 }
 
 void discsClose(void) {
-	pce = NULL;
+	drive = NULL;
 	if (disc) {
 		discClose(disc);
 		disc = NULL;
@@ -184,8 +184,16 @@ bool discsInsert(struct Pce* p, bool express) {
 		return false;
 	}
 	p->cd->duo = express;
-	pce = p;
+	drive = p->cd;
 	return true;
+}
+
+struct PceDisc discsFirst(void) {
+	return imageDisc(disc);
+}
+
+void discsDrive(struct Cd* c) {
+	drive = c;
 }
 
 // --- The System Card ---
@@ -214,6 +222,30 @@ static bool isExpress(void) {
 	d.read(d.image, d.tracks[d.first].lba + 16, raw);
 	const uint8_t* const sector = raw + 16;
 	return !memcmp(sector + 1, "CD001", 5) && !memcmp(sector + 40, "GAMES_EXPRESS", 13);
+}
+
+uint8_t* discsBios(size_t* size) {
+	static const char* const names[] = { "pcfx.rom", "pcfxbios.bin", "pcfxv101.bin" };
+	const char* dir = NULL;
+	if (!environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &dir) || !dir) {
+		dir = ".";
+	}
+	for (unsigned i = 0; i < sizeof names / sizeof *names; i++) {
+		char path[4096];
+		snprintf(path, sizeof path, "%s/%s", dir, names[i]);
+		FILE* const f = fopen(path, "rb");
+		uint8_t* const data = f ? malloc(0x100001) : NULL;
+		*size = data ? fread(data, 1, 0x100001, f) : 0;
+		if (f) {
+			fclose(f);
+		}
+		if (*size == 0x100000) {
+			return data;
+		}
+		free(data);
+	}
+	say("arqPCE: PC-FX discs need the console's BIOS, pcfx.rom, in the system folder");
+	return NULL;
 }
 
 uint8_t* discsCard(size_t* size, bool* american, bool* express) {
