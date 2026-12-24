@@ -12,6 +12,8 @@
 //   --cd-log         each command the drive gets, on stderr
 //   --mode M         exact, balanced or fast
 //   --hold F-T:KEYS  from frame F to T, the first player holds KEYS: letters of UDLRSN12 (S select, N run)
+//   --play SEED      from frame 1500, both players press things at random, the same ones each time; and says when the
+//                    picture stands still for 20 seconds
 //   --ppm F:FILE     frame F's picture
 //   --wav FILE       the sound
 //   --hash           a hash of every frame's picture and sound, and one of the lot
@@ -125,6 +127,7 @@ int main(int argc, char** argv) {
 	const char* cd = NULL;
 	enum PceCdMemory card = PCE_CD_ARCADE;
 	bool duo = false, quick = false, moves = false;
+	uint32_t play = 0;
 	const char* tracePath = NULL;
 	struct Hold holds[256];
 	unsigned holdCount = 0;
@@ -155,6 +158,8 @@ int main(int argc, char** argv) {
 				holdCount++;
 			}
 			i++;
+		} else if (!strcmp(a, "--play")) {
+			play = (uint32_t) atoi(v) | 1u << 16, i++;
 		} else if (!strcmp(a, "--ppm") && shotCount < 64) {
 			shots[shotCount].frame = (unsigned) atoi(v);
 			shots[shotCount++].path = strchr(v, ':') ? strchr(v, ':') + 1 : "frame.ppm";
@@ -210,6 +215,13 @@ int main(int argc, char** argv) {
 	p->mode = mode;
 	p->overscan = overscan;
 	p->port[0] = PCE_PAD;
+	if (play) {
+		p->port[1] = PCE_PAD;
+		p->tap = true;
+	}
+	uint16_t pressed[2] = { 0 };
+	uint64_t still = 0;
+	unsigned since = 0;
 	FILE* const w = wav ? fopen(wav, "wb") : NULL;
 	uint32_t samples = 0;
 	if (w) {
@@ -227,6 +239,20 @@ int main(int argc, char** argv) {
 		p->buttons[0] = 0;
 		for (unsigned i = 0; i < holdCount; i++) {
 			p->buttons[0] |= n >= holds[i].from && n <= holds[i].to ? holds[i].keys : 0;
+		}
+		if (play && n >= 1500) {
+			// Something else every third of a second, and the second player's the same ten frames later. The
+			// directions stay down, the buttons only for a moment. Never SELECT and RUN at once: that's a reset.
+			static const uint16_t some[16] = { 1, 1, 1, 1, 1, 2, 2, 8, 0x10, 0x20, 0x20, 0x40, 0x80, 0x21, 0x11, 0 };
+			unsigned const step = n % 20;
+			if (!step) {
+				play = play * 1664525 + 1013904223;
+				pressed[0] = some[play >> 28];
+			} else if (step == 10) {
+				pressed[1] = pressed[0];
+			}
+			p->buttons[0] = step < 6 ? pressed[0] : pressed[0] & 0xF0;
+			p->buttons[1] = step >= 10 && step < 16 ? pressed[1] : pressed[1] & 0xF0;
 		}
 		if (states) {
 			// A machine that just had the state put back must go on the same
@@ -246,6 +272,19 @@ int main(int argc, char** argv) {
 		traceFrame(n, frames);
 #endif
 		pceRunFrame(p);
+		if (play) {
+			uint64_t f = p->width;
+			for (unsigned y = 0; y < p->height; y++) {
+				f = mix(f, p->picture + y * p->pitch, p->width * 4);
+			}
+			if (f != still || n + 1 == frames) {
+				if (n - since > 1200) {
+					printf("the picture st%s still from frame %u to %u\n", f != still ? "ood" : "ands", since, n);
+				}
+				still = f;
+				since = n;
+			}
+		}
 		if (moves && n >= frames / 2) {
 			uint64_t f = UINT64_C(0xCBF29CE484222325);
 			for (unsigned y = 0; y < p->height; y++) {
