@@ -57,6 +57,7 @@ struct CdState {
 	bool taken;         // the byte asked for has been acknowledged
 	uint8_t bus;        // what the drive puts there
 	uint8_t out;        // and the program
+	bool held;          // it's ready to ask, but the last byte's ACK is still there
 	int32_t requestAt;  // when the request next rises or falls
 	int32_t stepAt;     // when the drive goes on by itself, and with what
 	uint8_t step;

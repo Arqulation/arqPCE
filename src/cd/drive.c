@@ -33,7 +33,7 @@ static void step(struct CdState* s, int32_t at, enum Step what) {
 
 static void freeBus(struct CdState* s) {
 	s->phase = CD_FREE;
-	s->request = s->taken = false;
+	s->request = s->taken = s->held = false;
 	s->requestAt = CD_NEVER;
 	s->reading = s->audioWait = false;
 	step(s, CD_NEVER, NONE);
@@ -129,7 +129,7 @@ static bool dataSector(struct Cd* c, int32_t lba) {
 
 static void ask(struct CdState* s, int32_t at) {
 	s->requestAt = at;
-	s->taken = false;
+	s->taken = s->held = false;
 }
 
 static void enter(struct CdState* s, enum CdPhase phase, int32_t at) {
@@ -314,6 +314,8 @@ void driveAcknowledge(struct Cd* c, int32_t now, bool ack) {
 				s->requestAt = now + REQUEST_FALLS;
 			}
 		}
+	} else if (s->held) {
+		ask(s, now + CD_US(1));
 	} else if (s->taken && !s->request) {
 		s->taken = false;
 		nextByte(c, now, false);
@@ -333,7 +335,7 @@ void driveAttention(struct Cd* c, int32_t now, bool on) {
 void driveTake(struct Cd* c, int32_t now) {
 	struct CdState* const s = &c->s;
 	take(c, now);
-	s->request = s->taken = false;
+	s->request = s->taken = s->held = false;
 	nextByte(c, now, true);
 }
 
@@ -813,7 +815,7 @@ static void doStep(struct Cd* c, int32_t now) {
 	switch (what) {
 	case RELEASE:
 		s->phase = CD_FREE;
-		s->request = s->taken = false;
+		s->request = s->taken = s->held = false;
 		s->requestAt = CD_NEVER;
 		s->reading = s->audioWait = false;
 		step(s, now + CD_US(17.6), SEIZE);
@@ -852,7 +854,10 @@ void driveEvent(struct Cd* c, int32_t now) {
 	}
 	if (s->requestAt == now) {
 		s->requestAt = CD_NEVER;
-		if (s->taken) {
+		if (!s->taken && !s->request && s->acknowledge) {
+			// A program that looks only once a frame has to see REQ low before it lets ACK go
+			s->held = true;
+		} else if (s->taken) {
 			s->request = false;
 			if (!s->acknowledge) {
 				s->taken = false;

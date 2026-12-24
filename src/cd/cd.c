@@ -612,7 +612,7 @@ static void soon(int32_t* t) {
 void cdLoaded(struct Cd* c) {
 	struct CdState* const s = &c->s;
 	bool* const flagged[] = {
-		&s->request, &s->acknowledge, &s->taken, &s->reading, &s->playAfter, &s->audioWait, &s->subcode, &s->end, &s->half,
+		&s->request, &s->acknowledge, &s->taken, &s->held, &s->reading, &s->playAfter, &s->audioWait, &s->subcode, &s->end, &s->half,
 		&s->playing, &s->second, &s->readCounts, &s->writeCounts,
 	};
 	for (unsigned i = 0; i < sizeof flagged / sizeof *flagged; i++) {
