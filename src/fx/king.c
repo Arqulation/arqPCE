@@ -524,7 +524,8 @@ static bool background(const struct FxState* s, const uint32_t* yuv, unsigned n,
 			uint16_t const cell = table ? page[(cells + (y >> 3) * across + (x >> 3)) & 0x3FFFF] : 0;
 			uint32_t const at = inHalf(picture, (table ? (cell & 0xFFFu) * 8 + (y & 7) : y * across + (x >> 3)) * words);
 			uint32_t const dot = dotAt(page, at, mode, x & 7);
-			unsigned const colours = !table || mode > 2 ? 0 : (unsigned) (cell >> 12) << (mode == 1 ? 2 : 4);
+			// Without a table a game's 16 colours are its second 16: inferred from the only one that does this
+			unsigned const colours = !table ? (mode == 2 ? 16 : 0) : mode > 2 ? 0 : (unsigned) (cell >> 12) << (mode == 1 ? 2 : 4);
 			out[i] = dot == CLEAR || dot & DIRECT ? dot : yuv[((dot | colours) + first) & 511];
 			continue;
 		}

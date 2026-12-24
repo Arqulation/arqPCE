@@ -82,8 +82,9 @@ of trust is the maker's manual, then a measurement on a console. What another em
 - King's copies from the drive go round within a half of a page: a game's film goes on from there. The video's fetches
   are taken to do the same. So does a background's picture: a game has one as big as a half that starts 0x2000 in.
   Whether the voices' do isn't known; they cross into the other half here.
-- A game's field, a turned 16-colour picture without a table, has its colours 16 after where the mixer's register 5 says,
-  so it's pink here and should be green. What adds the 16 isn't known.
+- A turned 16-colour picture without a table takes the second 16 colours after where the mixer's register 5 says. That's
+  from the one game that has such a picture, whose field is only right so. Six games with one that isn't turned take the
+  first 16. What picks them isn't known, nor what 4 colours would do.
 - King's line interrupt ends when its status is read. A document has it end when the interrupt is turned off and on
   again, but a game turns it on with a handler that only reads the status, and would never leave that handler.
 - The PC-FX's sound: how loud the tones, voices and music are against each other, that the levels of 0 to 63 are
