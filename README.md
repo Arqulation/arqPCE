@@ -9,8 +9,9 @@ emulator's code.
 
 ## Status
 
-Early: version 0.1. CD-ROM² is new. All of 102 game discs get into their game or its menus in two or three minutes of
-buttons pressed blindly: 101 with a real System Card 3.0, and a Games Express disc with that maker's own card.
+Early: version 0.1. CD-ROM² is new. All of 102 game discs get into their game or its menus, 101 with a real System Card
+3.0 and a Games Express disc with that maker's own card. In ten minutes each of buttons pressed at random, none crashed.
+The one that stopped was the Games Express disc, which has been fixed since.
 
 | Part | State | Checked | Not checked |
 | --- | --- | --- | --- |
