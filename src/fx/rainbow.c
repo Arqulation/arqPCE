@@ -145,6 +145,18 @@ static const int16_t wave[8][8] = {
 	{ 2896, -4017, 3784, -3406, 2896, -2276, 1567, -799 },
 };
 
+// The same, by u first
+static const int16_t across[8][8] = {
+	{ 2896, 2896, 2896, 2896, 2896, 2896, 2896, 2896 },
+	{ 4017, 3406, 2276, 799, -799, -2276, -3406, -4017 },
+	{ 3784, 1567, -1567, -3784, -3784, -1567, 1567, 3784 },
+	{ 3406, -799, -4017, -2276, 2276, 4017, 799, -3406 },
+	{ 2896, -2896, -2896, 2896, 2896, -2896, -2896, 2896 },
+	{ 2276, -4017, 799, 3406, -3406, -799, 4017, -2276 },
+	{ 1567, -3784, 3784, -1567, -1567, 3784, -3784, 1567 },
+	{ 799, -2276, 3406, -4017, 4017, -3406, 2276, -799 },
+};
+
 static uint8_t byte(int v) {
 	return (uint8_t) (v < 0 ? 0 : v > 255 ? 255 : v);
 }
@@ -152,6 +164,45 @@ static uint8_t byte(int v) {
 static void transform(const int32_t* in, unsigned rows, uint8_t* out) {
 	if (rows == 0) { // the level alone
 		memset(out, byte((int) (((int64_t) in[0] * 2896 * 2896 + (1 << 25)) >> 26) + 128), 64);
+		return;
+	}
+	uint64_t all = 0;
+	for (unsigned i = 0; i < 64; i++) {
+		all += (uint64_t) (in[i] < 0 ? -(int64_t) in[i] : in[i]);
+	}
+	if (all < 68000) {
+		// The same sums, which stay within 32 bits then: 68,000 * 4017 / 512 * 4017
+		int32_t part[8][8] = { { 0 } };
+		for (unsigned v = 0; v < 8; v++) {
+			if (!(rows >> v & 1)) {
+				continue;
+			}
+			for (unsigned u = 0; u < 8; u++) {
+				int32_t const by = in[v * 8 + u];
+				for (unsigned x = 0; by && x < 8; x++) {
+					part[v][x] += by * across[u][x];
+				}
+			}
+			for (unsigned x = 0; x < 8; x++) {
+				part[v][x] >>= 9;
+			}
+		}
+		for (unsigned y = 0; y < 8; y++) {
+			int32_t sum[8];
+			for (unsigned x = 0; x < 8; x++) {
+				sum[x] = 1 << 16;
+			}
+			for (unsigned v = 0; v < 8; v++) {
+				int32_t const by = wave[y][v];
+				for (unsigned x = 0; rows >> v & 1 && x < 8; x++) {
+					sum[x] += part[v][x] * by;
+				}
+			}
+			for (unsigned x = 0; x < 8; x++) {
+				int32_t const dot = (sum[x] >> 17) + 128;
+				out[y * 8 + x] = (uint8_t) (dot < 0 ? 0 : dot > 255 ? 255 : dot);
+			}
+		}
 		return;
 	}
 	int32_t half[8][8];
