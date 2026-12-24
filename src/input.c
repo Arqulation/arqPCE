@@ -40,6 +40,9 @@ uint8_t pcePadsRead(struct Pce* p, uint8_t port) {
 	// The lines nothing drives read 1: 4 and 5, and 7, which a CD-ROM² unit pulls down. Bit 6 tells a
 	// PC Engine from a TurboGrafx-16, for games that run on one only.
 	uint8_t const fixed = (p->model == PCE_TURBOGRAFX ? 0x30 : 0x70) | (p->cd ? 0 : 0x80);
+	if (p->base && p->base->s.step) {
+		return fixed | p->base->s.out;
+	}
 	unsigned const n = p->tap ? p->s.player : 0;
 	if (port & CLR) {
 		return fixed;
@@ -50,6 +53,9 @@ uint8_t pcePadsRead(struct Pce* p, uint8_t port) {
 void pcePadsWrite(struct Pce* p, int32_t now, uint8_t before, uint8_t value) {
 	struct PceState* const s = &p->s;
 	bool const clear = !(before & CLR) && (value & CLR);
+	if (clear && p->base) {
+		memoryBaseClock(p->base, value & SEL);
+	}
 	if (clear) {
 		s->scan ^= 1;
 		if (now - s->mouseAt > MOUSE_REST || now < s->mouseAt) {

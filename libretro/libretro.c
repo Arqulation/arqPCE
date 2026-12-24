@@ -81,6 +81,10 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"What a disc has beside the CD-ROM unit's own memory. Arcade Card: the most, and right for nearly every "
 		"disc. Super System Card: 192 KB. None: the first System Cards'. Applies when a game next starts.",
 		NULL, "media", { { "arcade", "Arcade Card" }, { "super", "Super System Card" }, { "plain", "None" }, { NULL, NULL } }, "arcade" },
+	{ "arq_pce_memory_base", "Memory Base 128", NULL,
+		"A 128 KB save unit that some later discs can use beside the console's own 2 KB. Discs only. Each game's is "
+		"kept in its .rtc file. Applies when a game next starts.",
+		NULL, "media", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_pce_cd_speed", "Disc Speed", NULL,
 		"Fast: the drive finds and reads data four times as fast. Music keeps its speed. Scenes that follow the "
 		"disc can go out of step.",
@@ -169,6 +173,7 @@ void retro_get_system_info(struct retro_system_info* info) {
 static void showOptions(void) {
 	static const char* const names[] = {
 		"arq_pce_mode", "arq_pce_model", "arq_pce_system_card", "arq_pce_crop", "arq_pce_sound_chip", "arq_pce_multitap", "arq_pce_cd_memory",
+		"arq_pce_memory_base",
 	};
 	for (unsigned i = 0; i < sizeof names / sizeof *names; i++) {
 		struct retro_core_option_display const d = { names[i], !isFx };
@@ -518,7 +523,8 @@ static bool loadDisc(const char* path) {
 	}
 	bool american = false, express = false;
 	uint8_t* const card = discsCard(&size, &american, &express);
-	bool const ok = card && pceLoad(&pce, card, size, modelFor(american ? PCE_TURBOGRAFX : PCE_PC_ENGINE)) && discsInsert(&pce, express);
+	bool const ok = card && pceLoad(&pce, card, size, modelFor(american ? PCE_TURBOGRAFX : PCE_PC_ENGINE)) && discsInsert(&pce, express)
+		&& (optionIs(environ_cb, "arq_pce_memory_base", "disabled") || pceAddMemoryBase(&pce));
 	free(card);
 	if (!ok) {
 		pceUnload(&pce);
@@ -650,6 +656,10 @@ void* retro_get_memory_data(unsigned id) {
 	if (loaded && isFx) {
 		return fxMemory(id, &size);
 	}
+	if (loaded && id == RETRO_MEMORY_RTC) {
+		// Not a clock, but the one other memory a frontend keeps in a file
+		return pce.base ? pce.base->memory : NULL;
+	}
 	return !loaded ? NULL : id == RETRO_MEMORY_SAVE_RAM ? pce.s.backup : id == RETRO_MEMORY_SYSTEM_RAM ? pce.s.ram
 		: id == RETRO_MEMORY_VIDEO_RAM ? (void*) pce.s.vdc[0].vram : NULL;
 }
@@ -659,6 +669,9 @@ size_t retro_get_memory_size(unsigned id) {
 	if (loaded && isFx) {
 		fxMemory(id, &size);
 		return size;
+	}
+	if (loaded && id == RETRO_MEMORY_RTC) {
+		return pce.base ? PCE_MEMORY_BASE : 0;
 	}
 	return !loaded ? 0 : id == RETRO_MEMORY_SAVE_RAM ? PCE_BACKUP : id == RETRO_MEMORY_SYSTEM_RAM
 		? (pce.model == PCE_SUPERGRAFX ? PCE_RAM : 0x2000) : id == RETRO_MEMORY_VIDEO_RAM ? sizeof pce.s.vdc[0].vram : 0;

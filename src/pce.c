@@ -466,6 +466,8 @@ void pceUnload(struct Pce* p) {
 		free(p->cd);
 		p->cd = NULL;
 	}
+	free(p->base);
+	p->base = NULL;
 	free(p->rom);
 	p->rom = NULL;
 	p->romBanks = 0;
@@ -525,6 +527,7 @@ size_t pceStateSize(const struct Pce* p) {
 			size += sizeof(struct ArcadeState) + ARCADE_RAM;
 		}
 	}
+	size += p->base ? sizeof *p->base : 0;
 	return size;
 }
 
@@ -551,6 +554,9 @@ size_t pceSave(const struct Pce* p, uint8_t* data) {
 			at += c->arcade.top;
 		}
 	}
+	if (p->base) {
+		at += memoryBaseSave(p->base, at);
+	}
 	return (size_t) (at - data);
 }
 
@@ -573,10 +579,18 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 		return false;
 	}
 	struct Cd* const c = p->cd;
+	size_t baseAt = need;
+	if (p->base && !(c && c->arcadeRam) && !memoryBaseFits(data + baseAt, size - baseAt)) {
+		return false;
+	}
 	if (c && c->arcadeRam) {
 		struct ArcadeState a;
 		memcpy(&a, data + arcadeAt, sizeof a);
 		if (a.top > ARCADE_RAM || size - need < a.top) {
+			return false;
+		}
+		baseAt += a.top;
+		if (p->base && !memoryBaseFits(data + baseAt, size - baseAt)) {
 			return false;
 		}
 		// Above that there's still nothing
@@ -623,6 +637,9 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	if (c) {
 		memcpy(&c->s, data + sizeof h + sizeof *s, sizeof c->s);
 		cdLoaded(c);
+	}
+	if (p->base) {
+		memoryBaseLoad(p->base, data + baseAt, size - baseAt);
 	}
 	pceMap(p);
 	videoColours(p);

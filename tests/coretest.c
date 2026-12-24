@@ -340,6 +340,7 @@ int main(int argc, char** argv) {
 	SYM(retro_deinit);
 	SYM(retro_set_controller_port_device);
 	SYM(retro_get_memory_data);
+	SYM(retro_get_memory_size);
 	// Some cores set up in retro_init what the other callbacks use
 	p_retro_set_environment(environment);
 	p_retro_init();
@@ -447,6 +448,16 @@ int main(int argc, char** argv) {
 		for (int i = 0; ram && i < atoi(getenv("CORETEST_RAM")); i++) {
 			printf("%02X%c", ram[i], i % 16 == 15 ? '\n' : ' ');
 		}
+	}
+	// CORETEST_RTC: how big the second memory kept in a file is, and how it starts
+	if (getenv("CORETEST_RTC")) {
+		const uint8_t* const memory = p_retro_get_memory_data(RETRO_MEMORY_RTC);
+		size_t const kept = p_retro_get_memory_size(RETRO_MEMORY_RTC);
+		printf("second memory: %zu bytes", kept);
+		for (size_t i = 0; memory && i < 16 && i < kept; i++) {
+			printf(" %02X", memory[i]);
+		}
+		printf("\n");
 	}
 	p_retro_unload_game();
 	p_retro_deinit();

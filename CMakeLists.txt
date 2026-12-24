@@ -12,6 +12,7 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 
 set(CORE_SOURCES
 	src/pce.c
+	src/memorybase.c
 	src/cpu.c
 	src/vdc.c
 	src/video.c

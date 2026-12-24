@@ -85,8 +85,21 @@ struct PceState {
 	struct Vdc vdc[2];
 };
 
+// A Memory Base 128, if one is plugged in (see memorybase.c)
+#define PCE_MEMORY_BASE 0x20000
+struct MemoryBase {
+	struct MemoryBaseState {
+		uint32_t at, length, left; // in bits
+		uint8_t present; // 1, which tells its state from nothing
+		uint8_t step, shift, out, reading;
+		uint8_t pad[3];
+	} s;
+	uint8_t memory[PCE_MEMORY_BASE];
+};
+
 struct Pce {
 	struct PceState s;
+	struct MemoryBase* base; // or NULL
 	enum PceModel model;
 	enum PceMode mode;
 	uint8_t* rom; // rounded up to whole 8 KiB banks
@@ -141,6 +154,13 @@ bool pceLoad(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model
 // Plugs a CD-ROM² unit in, for a card just loaded: a System Card, which starts its disc, or any other.
 // disc may be NULL, for an open tray, and is copied; its image stays the caller's.
 bool pceAddCd(struct Pce* p, const struct PceDisc* disc, enum PceCdMemory memory);
+// Plugs a Memory Base 128 in, for as long as the game is loaded
+bool pceAddMemoryBase(struct Pce* p);
+extern unsigned memoryBaseWoken;
+void memoryBaseClock(struct MemoryBase* m, bool bit);
+size_t memoryBaseSave(const struct MemoryBase* m, uint8_t* data);
+bool memoryBaseFits(const uint8_t* data, size_t size);
+void memoryBaseLoad(struct MemoryBase* m, const uint8_t* data, size_t size);
 void pceUnload(struct Pce* p);
 void pceReset(struct Pce* p);
 void pceRunFrame(struct Pce* p);

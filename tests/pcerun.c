@@ -125,6 +125,7 @@ int main(int argc, char** argv) {
 	const char* path = NULL;
 	const char* wav = NULL;
 	const char* cd = NULL;
+	bool memoryBase = false;
 	enum PceCdMemory card = PCE_CD_ARCADE;
 	bool duo = false, quick = false, moves = false;
 	uint32_t play = 0;
@@ -142,6 +143,8 @@ int main(int argc, char** argv) {
 			model = *v == 's' ? PCE_SUPERGRAFX : *v == 't' ? PCE_TURBOGRAFX : PCE_PC_ENGINE, i++;
 		} else if (!strcmp(a, "--cd")) {
 			cd = v, i++;
+		} else if (!strcmp(a, "--memory-base")) {
+			memoryBase = true;
 		} else if (!strcmp(a, "--card")) {
 			duo = *v == 'd', card = *v == 'p' ? PCE_CD_PLAIN : *v == 's' || *v == 'd' ? PCE_CD_SUPER : PCE_CD_ARCADE, i++;
 		} else if (!strcmp(a, "--quick")) {
@@ -189,7 +192,7 @@ int main(int argc, char** argv) {
 	size_t size = 0;
 	uint8_t* const rom = path ? readFile(path, &size) : NULL;
 	struct Pce* const p = calloc(1, sizeof *p);
-	if (!rom || !p || !pceLoad(p, rom, size, model)) {
+	if (!rom || !p || !pceLoad(p, rom, size, model) || (memoryBase && !pceAddMemoryBase(p))) {
 		fprintf(stderr, "pcerun: %s can't be run\n", path ? path : "(no game)");
 		return 2;
 	}
@@ -373,6 +376,15 @@ int main(int argc, char** argv) {
 #endif
 	}
 	free(state);
+	if (p->base) {
+		unsigned full = 0;
+		uint32_t sum = 0;
+		for (unsigned n = 0; n < PCE_MEMORY_BASE; n++) {
+			full += p->base->memory[n] != 0;
+			sum = sum * 31 + p->base->memory[n];
+		}
+		printf("memory base: woken %u times, %u bytes not 0, %08x\n", memoryBaseWoken, full, sum);
+	}
 	pceUnload(p);
 	if (image) {
 		discClose(image);

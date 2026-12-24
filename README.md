@@ -28,6 +28,7 @@ The one that stopped was the Games Express disc, which has been fixed since.
 | ADPCM | Done | `okitest`'s flags and 17-bit length are as its author read them on a console. The voice decoded matches Beetle PCE's (correlation over 0.9 in 25 of 28 tenths of a second) | How loud it is beside the rest |
 | Fader, saves' memory, CD-ROM² interrupts | Done | `cdtest` | With games |
 | Super System Card | Done | 12 free discs that need it | With games |
+| Memory Base 128 | Done | Driven by a program as the notes on it say: waking it, writing, reading back, and a state in the middle of a read (`padtest`) | With a game's own save |
 | Arcade Card | Done | One free disc that needs it, and `cdtest` | With games |
 | PC-FX | New: processor, both displays, backgrounds, video, sound, drive, pads, mouse, saves' memory, save states | 20 commercial discs, each run ten minutes with buttons pressed at random: none crashed or stopped. The processor passes 1.5 million checks made from its manual. A state replays exactly (`fxfuzz`), and 1,480 states with bytes changed at random ran without a memory error. On a handheld's slow core (one of the Retroid Pocket Classic 6's), the slowest of 11 discs ran at 95 frames a second; full speed is 60 | Any game played through, how the sound is balanced, the mouse with a game. docs/OPEN.md has what's inferred |
 
@@ -72,8 +73,9 @@ A PC-FX disc is known by itself, and needs that console's BIOS there instead: `p
 - **Audio**: Sound Chip, the first consoles' HuC6280 or the later HuC6280A. CD Volume and ADPCM Volume.
 - **Input**: Multitap and Mouse Speed. Each player's controller is picked in the frontend: a two-button pad, a
   six-button pad or a mouse.
-- **Media and Saves**: CD-ROM Memory (an Arcade Card, a Super System Card or neither), Disc Speed, and how discs in
-  archives are read.
+- **Media and Saves**: CD-ROM Memory (an Arcade Card, a Super System Card or neither), Memory Base 128, Disc Speed,
+  and how discs in archives are read. The Memory Base 128 is a 128 KB save unit that some later discs can use; each
+  game's is kept in its `.rtc` file, and the console's own saves in `.srm`.
 
 With a PC-FX disc only the volumes, Mouse Speed, Disc Speed and Archives apply, so the others aren't listed.
 
@@ -117,6 +119,7 @@ That makes `arq_pce_libretro.so`. Add `-DARQ_PCE_APP=ON` for the app, `arq_pce`,
 - Charles MacDonald, whose notes on the TurboGrafx-16 and the SuperGrafx fill in what the manuals leave out.
 - srg320, whose logic analyser captures show when the chips do what.
 - John Brandwood, whose test programs and measurements set the timing of a line and of the CD-ROM²'s bus.
+- BlockoS and David Shadoff, whose notes describe the Memory Base 128.
 - alewman, whose records of a System Card starting settled its mark.
 - dshadoff, for readings of the display and the CD-ROM²'s bus on real consoles.
 - Ki and the Mednafen team, for their notes on the ADPCM hardware, and Tomaitheous, for notes on the Arcade Card.
