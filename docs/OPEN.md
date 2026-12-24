@@ -66,8 +66,9 @@ of trust is the maker's manual, then a measurement on a console. What another em
 - The blur the HuC6260 can add between lines, and the dot it repeats when its table is touched.
 - The PC-FX, whose BIOS reaches its menu: that the second HuC6270 is in front of the first is inferred from that
   menu. Guesses: the clocks that memory takes, how long a controller's transfer takes, the order of layers with
-  the same priority, and that with cellophane "in front" the constant colour is mixed over each layer that asks
-  for it. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet: save
+  the same priority, and what cellophane "in front" does. A document has the constant colour in front then, but games
+  that set it need each layer mixed with what's behind it, as without it: with the constant their menus stay dark and
+  their titles go. So here it only keeps the constant colour from being the back. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet: save
   states, King's second picture around a turned background, and endless scrolling.
 - King's registers, where a document and the games differ: the pages at 0F are bits 0, 4, 8 and 12 (the drive's,
   the backgrounds', the voices' and the video's: in five games those last two differ, and the video is always where

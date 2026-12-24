@@ -418,7 +418,7 @@ void fxReset(struct Fx* f) {
 	memset(s->mixer, 0, sizeof s->mixer);
 	memset(s->king, 0, sizeof s->king);
 	s->kingEvents = 0;
-	s->copying = s->half = false;
+	s->copying = s->half = s->sending = s->sendFull = false;
 	memset(s->voice, 0, sizeof s->voice);
 	s->voiceEvents = 0;
 	fxSoundReset(f);

@@ -423,6 +423,9 @@ static unsigned fetched(const struct FxState* s, unsigned n, unsigned mode) {
 	unsigned words = 0, dots = 0;
 	for (unsigned i = 0; i < 16; i++) {
 		uint16_t const code = s->program[i];
+		if (!(code & 0x100) && (code >> 6 & 3) == n && code & 0x20) {
+			return 0xFF; // for a turned one, each access is wherever its dot is
+		}
 		if (!(code & 0x100) && (code >> 6 & 3) == n && (code >> 3 & 3) < 2) {
 			words |= 1u << (code & 7);
 		}
@@ -616,7 +619,7 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 				if (c == CLEAR) {
 					continue;
 				}
-				line[x] = !set || c & SOLID ? c : front ? mix(eighths, constant, c) : mix(eighths, c, line[x]);
+				line[x] = !set || c & SOLID ? c : mix(eighths, c, line[x]);
 			}
 		}
 	}
