@@ -82,4 +82,5 @@ of trust is the maker's manual, then a measurement on a console. What another em
   the order of the rest and were hardly or never seen; that the scale is for all but the level of a colour; how
   the scaled tables round; that the drawn strip is the one handed over 16 lines before; that colour 0 of the runs is
   see-through. Games also leave blocks out, with a code the BIOS never has: what
-  shows there is taken to be see-through, and the levels to go on after it from before. Its registers 204 to 214 do nothing here.
+  shows there is taken to be see-through, and the levels to go on after it from before. Its registers 204 to 214 do nothing here. Two games' films look dim, and are stored so:
+  another's are bright with the same tables and scale.

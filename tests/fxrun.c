@@ -110,6 +110,25 @@ int main(int argc, char** argv) {
 		// (and RUN, in turn with them)
 		bool const press = argc > 5 && frame > 650 && frame % 100 < 6;
 		fx.buttons[0] = !press ? 0 : frame / 100 & 1 ? 0x80 : (uint32_t) strtoul(argv[5], NULL, 16);
+		// FXSWAP=frame,disc: the tray opened then, and that disc in it two seconds later
+		static unsigned swapAt;
+		static char swapTo[1024];
+		if (frame == 1 && getenv("FXSWAP")) {
+			sscanf(getenv("FXSWAP"), "%u,%1023s", &swapAt, swapTo);
+		}
+		if (swapAt && frame == swapAt) {
+			cdChangeDisc(&fx.cd, NULL);
+			printf("tray open\n");
+		} else if (swapAt && frame == swapAt + 120) {
+			struct Disc* const other = discOpen(swapTo);
+			if (other) {
+				struct PceDisc const d = imageDisc(other);
+				cdChangeDisc(&fx.cd, &d);
+				printf("disc in\n");
+			} else {
+				printf("%s isn't a disc\n", swapTo);
+			}
+		}
 		fxRunFrame(&fx);
 		add(fx.picture, sizeof fx.picture);
 		add(fx.sound, 4 * fx.soundFrames);
