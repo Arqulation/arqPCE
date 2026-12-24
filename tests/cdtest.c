@@ -543,7 +543,7 @@ static void states(void) {
 	check("what was written after it is gone", p->cd->arcadeRam[1000], 0);
 	check("one cut short is refused", pceLoadState(p, state, size - 1), 0);
 	// Another disc
-	cdChangeDisc(p, NULL);
+	cdChangeDisc(p->cd, NULL);
 	check("the tray opened", simple(0), 2);
 	check("why", sense(), 0x0B);
 	// The disc may be gone for good by now, so a state with its music playing mustn't read it
@@ -551,7 +551,7 @@ static void states(void) {
 	pceLoadState(p, state, size);
 	frame();
 	check("a state loaded with the tray open reads no disc", reads, 0);
-	cdChangeDisc(p, &disc);
+	cdChangeDisc(p->cd, &disc);
 	ready();
 	check("and closed", simple(0), 0);
 	free(state);

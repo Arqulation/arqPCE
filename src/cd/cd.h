@@ -171,8 +171,8 @@ void cdWrite(struct Pce* p, int32_t now, unsigned address, uint8_t value);
 // Whether its interrupt line is pulled
 bool cdIrq(const struct Pce* p);
 void cdRebase(struct Pce* p, int32_t by);
-void cdLoaded(struct Pce* p);
-void cdChangeDisc(struct Pce* p, const struct PceDisc* disc);
+void cdLoaded(struct Cd* c); // (both consoles')
+void cdChangeDisc(struct Cd* c, const struct PceDisc* disc); // NULL for an open tray
 
 uint8_t arcadeData(struct Cd* c, unsigned port, bool write, uint8_t value);
 uint8_t arcadeRead(struct Cd* c, unsigned address);

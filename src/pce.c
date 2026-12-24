@@ -622,7 +622,7 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	s->vdc[1].dot = s->vdc[0].dot;
 	if (c) {
 		memcpy(&c->s, data + sizeof h + sizeof *s, sizeof c->s);
-		cdLoaded(p);
+		cdLoaded(c);
 	}
 	pceMap(p);
 	videoColours(p);

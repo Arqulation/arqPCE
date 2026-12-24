@@ -23,6 +23,8 @@ set(CORE_SOURCES
 	src/snd/mixer.c
 	src/snd/msm5205.c
 )
+# The PC-FX
+set(FX_SOURCES src/fx/fx.c src/fx/king.c src/fx/rainbow.c src/fx/sound.c src/fx/state.c src/fx/vdc.c)
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 	include(CheckCSourceCompiles)
@@ -44,7 +46,7 @@ if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/arqulators/CMakeLists.txt)
 endif()
 add_subdirectory(arqulators)
 
-add_library(arq_pce STATIC ${CORE_SOURCES})
+add_library(arq_pce STATIC ${CORE_SOURCES} ${FX_SOURCES})
 target_include_directories(arq_pce PUBLIC src)
 target_link_libraries(arq_pce PUBLIC m)
 target_compile_options(arq_pce PRIVATE -O3 -falign-functions=64)
@@ -54,8 +56,11 @@ if(ipo)
 	set_property(TARGET arq_pce PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
 endif()
 
-# The PC-FX, so far only in its own runner
-add_executable(fxrun tests/fxrun.c src/fx/fx.c src/fx/king.c src/fx/rainbow.c src/fx/sound.c src/fx/vdc.c)
+# The PC-FX's own runner, and its save states with bytes changed at random
+add_executable(fxfuzz tests/fxfuzz.c)
+target_include_directories(fxfuzz PRIVATE src libretro)
+target_link_libraries(fxfuzz arq_pce arqulators-disc)
+add_executable(fxrun tests/fxrun.c)
 target_include_directories(fxrun PRIVATE src libretro)
 target_link_libraries(fxrun arq_pce arqulators-disc)
 
@@ -94,7 +99,7 @@ target_link_libraries(psgtest arq_pce)
 # The libretro core, with Arqulators' libretro pieces (core options) and RetroArch's archive reading for
 # games in a .zip or .7z (arqulators-archive)
 find_package(Threads REQUIRED)
-add_library(arq_pce_libretro SHARED libretro/libretro.c libretro/discs.c)
+add_library(arq_pce_libretro SHARED libretro/libretro.c libretro/discs.c libretro/pcfx.c)
 if(ANDROID)
 	set_target_properties(arq_pce_libretro PROPERTIES OUTPUT_NAME arq_pce_libretro_android)
 endif()
@@ -106,7 +111,7 @@ target_link_options(arq_pce_libretro PRIVATE -Wl,--version-script=${ARQULATORS_L
 option(ARQ_PCE_APP "Build arq_pce, the standalone SDL2 app" OFF)
 if(ARQ_PCE_APP)
 	arqulators_app(arq_pce-app DESCRIPTOR ${CMAKE_CURRENT_SOURCE_DIR}/app.cmake
-		SOURCES libretro/libretro.c libretro/discs.c app/hooks.c arqulators/app/hooks/cdreader.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
+		SOURCES libretro/libretro.c libretro/discs.c libretro/pcfx.c app/hooks.c arqulators/app/hooks/cdreader.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
 		LIBS arq_pce arqulators-libretro arqulators-disc arqulators-archive Threads::Threads)
 endif()
 
@@ -118,23 +123,24 @@ target_link_libraries(coretest ZLIB::ZLIB dl)
 # The tests that need no files of anyone else's: ctest --test-dir build
 enable_testing()
 add_test(NAME psg COMMAND psgtest)
-# The PC-FX's processor; nothing uses it yet. Its test needs __float128, which not every machine has.
+# The PC-FX's processor. Its test needs __float128, which not every machine has.
 include(CheckCSourceCompiles)
 check_c_source_compiles("int main(void) { __float128 x = 1.0Q; return (int) x; }" ARQ_PCE_FLOAT128)
 if(ARQ_PCE_FLOAT128)
-	add_executable(kingtest tests/kingtest.c src/fx/fx.c src/fx/king.c src/fx/rainbow.c src/fx/sound.c src/fx/vdc.c)
+	add_executable(kingtest tests/kingtest.c)
 target_include_directories(kingtest PRIVATE src libretro)
 target_link_libraries(kingtest arq_pce arqulators-disc)
 add_test(NAME king COMMAND kingtest)
-add_executable(rainbowtest tests/rainbowtest.c src/fx/rainbow.c)
+add_executable(rainbowtest tests/rainbowtest.c)
 target_include_directories(rainbowtest PRIVATE src libretro)
-target_link_libraries(rainbowtest arqulators-disc)
+target_link_libraries(rainbowtest arq_pce arqulators-disc)
 add_test(NAME rainbow COMMAND rainbowtest)
 add_executable(v810test tests/v810test.c)
 	target_include_directories(v810test PRIVATE src)
 	target_link_libraries(v810test m)
 	add_test(NAME v810 COMMAND v810test)
 endif()
+add_test(NAME fxstates COMMAND fxfuzz)
 add_test(NAME pads COMMAND padtest)
 add_test(NAME chips COMMAND chiptest)
 add_test(NAME cd COMMAND cdtest)

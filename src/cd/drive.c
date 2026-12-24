@@ -911,7 +911,7 @@ void driveLoaded(struct Cd* c) {
 	if (s->phase == CD_DATA_IN) {
 		if (s->reading) {
 			s->at = s->at < CD_SECTOR ? s->at : 0;
-		} else {
+		} else if (!c->standard) { // (the PC-FX's answers are made as they're sent)
 			s->at = s->at < sizeof s->reply ? s->at : 0;
 		}
 	}
@@ -919,7 +919,7 @@ void driveLoaded(struct Cd* c) {
 	inRange(&s->start, 0, end);
 	inRange(&s->ahead, 0, end);
 	inRange(&s->wanted, 0, end);
-	inRange(&s->left, 0, 256);
+	inRange(&s->left, 0, c->standard ? end : 256);
 	inRange(&s->playFrom, 0, end);
 	inRange(&s->playTo, 0, end);
 	s->playMode &= 3;

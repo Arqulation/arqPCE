@@ -244,10 +244,10 @@ static uint32_t slowRead(struct Fx* f, uint32_t a, unsigned size) {
 		return portRead(f, (3 + (a >> 26 & 3)) << 8 | 4 | (a & 3), size == 4);
 	}
 	if (a >> 27 == 0x1C) {
-		return a & 1 ? 0 : s->backup[a >> 1 & (FX_BACKUP - 1)];
+		return a & 1 ? 0 : s->saves[a >> 1 & (FX_BACKUP - 1)];
 	}
 	if (a >> 24 == 0xE8) {
-		return a & 1 ? 0 : s->card[a >> 1 & (FX_CARD - 1)];
+		return a & 1 ? 0 : s->saves[FX_BACKUP + (a >> 1 & (FX_CARD - 1))];
 	}
 	if (a >> 24 == 0xEA) {
 		return 1; // the battery is good
@@ -264,11 +264,11 @@ static void slowWrite(struct Fx* f, uint32_t a, uint32_t v, unsigned size) {
 		portWrite(f, (3 + (a >> 26 & 3)) << 8 | 4 | (a & 3), v, size == 4);
 	} else if (a >> 27 == 0x1C) {
 		if (!(a & 1) && s->backupOpen & 1) {
-			s->backup[a >> 1 & (FX_BACKUP - 1)] = (uint8_t) v;
+			s->saves[a >> 1 & (FX_BACKUP - 1)] = (uint8_t) v;
 		}
 	} else if (a >> 24 == 0xE8) {
 		if (!(a & 1) && s->backupOpen & 2) {
-			s->card[a >> 1 & (FX_CARD - 1)] = (uint8_t) v;
+			s->saves[FX_BACKUP + (a >> 1 & (FX_CARD - 1))] = (uint8_t) v;
 		}
 	} else {
 		unknown(f, a, v, true);
@@ -340,6 +340,24 @@ static void happen(struct FxState* s, int32_t now) {
 	}
 }
 
+// What the transfer gives: the kind of controller in the top four bits
+static uint32_t portData(struct Fx* f, unsigned n) {
+	if (f->port[n] == FX_NOTHING) {
+		return 0;
+	}
+	if (f->port[n] == FX_PAD) {
+		return 0xF0000000 | (f->buttons[n] & 0xFFFF);
+	}
+	int* const by[2] = { &f->motionY[n], &f->motionX[n] };
+	uint32_t v = 0xD0000000 | (f->buttons[n] & 0x30000);
+	for (unsigned i = 0; i < 2; i++) {
+		int const step = *by[i] < -127 ? -127 : *by[i] > 127 ? 127 : *by[i];
+		*by[i] -= step;
+		v |= (uint32_t) (step & 0xFF) << 8 * i;
+	}
+	return v;
+}
+
 static void lineTo(struct Fx* f, int32_t now) {
 	struct FxState* const s = &f->s;
 	while (now - s->lineAt >= FX_LINE) {
@@ -364,7 +382,7 @@ static void lineTo(struct Fx* f, int32_t now) {
 			p->busy = false;
 			p->done = true;
 			if (p->control & 4) {
-				p->data = 0xF0000000 | f->buttons[n];
+				p->data = portData(f, n);
 			}
 		}
 	}
@@ -392,8 +410,8 @@ void fxRunFrame(struct Fx* f) {
 	s->timerAt -= s->timerAt == FX_NEVER ? 0 : end;
 	vdcRebase(&s->vdc[0], end);
 	vdcRebase(&s->vdc[1], end);
-	s->pad[0].at -= end;
-	s->pad[1].at -= end;
+	s->pad[0].at = s->pad[0].busy ? s->pad[0].at - end : 0;
+	s->pad[1].at = s->pad[1].busy ? s->pad[1].at - end : 0;
 	s->lineAt = 0;
 	struct CdState* const d = &f->cd.s;
 	int32_t* const times[] = { &d->requestAt, &d->stepAt, &d->motorAt, &d->headAt, &d->partAt };
@@ -461,11 +479,12 @@ bool fxLoad(struct Fx* f, const uint8_t* bios, size_t size) {
 	memset(f, 0, sizeof *f);
 	memcpy(f->bios, bios, size);
 	f->cd.noDisc = f->cd.standard = true;
+	f->cd.musicVolume = f->cd.voiceVolume = 100;
 	f->cd.rawAt = -1;
 	vdcPowerOn(&f->s.vdc[0]);
 	vdcPowerOn(&f->s.vdc[1]);
-	format(f->s.backup, FX_BACKUP, "PCFXSram", 64, 3);
-	format(f->s.card, FX_CARD, "PCFXCard", 252, 12);
+	format(f->s.saves, FX_BACKUP, "PCFXSram", 64, 3);
+	format(f->s.saves + FX_BACKUP, FX_CARD, "PCFXCard", 252, 12);
 	fxReset(f);
 	for (unsigned n = 0; n < 512; n++) {
 		fxColour(f, n);

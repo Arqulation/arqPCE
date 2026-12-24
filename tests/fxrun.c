@@ -11,8 +11,19 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static unsigned frame;
+static uint64_t hash = 0xCBF29CE484222325; // of every picture and sound
+
+static void add(const void* data, size_t size) {
+	const uint8_t* const p = data;
+	for (size_t i = 0; i + 4 <= size; i += 4) {
+		uint32_t v;
+		memcpy(&v, p + i, 4);
+		hash = (hash ^ v) * 0x100000001B3;
+	}
+}
 
 static void unknown(struct Fx* f, uint32_t port, uint32_t value, bool write) {
 	static bool lost;
@@ -93,6 +104,29 @@ int main(int argc, char** argv) {
 		bool const press = argc > 5 && frame > 650 && frame % 100 < 6;
 		fx.buttons[0] = !press ? 0 : frame / 100 & 1 ? 0x80 : (uint32_t) strtoul(argv[5], NULL, 16);
 		fxRunFrame(&fx);
+		add(fx.picture, sizeof fx.picture);
+		add(fx.sound, 4 * fx.soundFrames);
+		// With FXSTATE, every frame starts from a state, loaded over a machine with nothing of its own left
+		if (getenv("FXSTATE")) {
+			static uint8_t* state;
+			state = state ? state : malloc(fxStateSize());
+			if (!state) {
+				return 1;
+			}
+			fxSave(&fx, state);
+			memset(&fx.s, 0xA5, sizeof fx.s);
+			memset(fx.video, 0xA5, sizeof fx.video);
+			memset(fx.rainbow.tables, 0xA5, sizeof fx.rainbow.tables);
+			memset(fx.yuv, 0xA5, sizeof fx.yuv);
+			memset(&fx.cd.s, 0xA5, offsetof(struct CdState, adpcm));
+			fx.videoAt = fx.videoScroll = 0;
+			fx.videoLeft = fx.videoShown = 0;
+			fx.cd.rawAt = -1;
+			if (!fxLoadState(&fx, state, fxStateSize())) {
+				printf("frame %u: its own state is refused\n", frame);
+				return 1;
+			}
+		}
 		// The sound, with FXSOUND, as 16-bit stereo, and how loud it is
 		static FILE* sound;
 		if (getenv("FXSOUND")) {
@@ -194,6 +228,7 @@ int main(int argc, char** argv) {
 		fwrite(fx.s.ram, 1, sizeof fx.s.ram, ram);
 		fclose(ram);
 	}
+	printf("hash %016llX\n", (unsigned long long) hash);
 	if (fx.s.cpu.dead) {
 		printf("frame %u: the processor stopped at %08X, %08X\n", frame, fx.s.cpu.pc, fx.s.cpu.ecr);
 	}

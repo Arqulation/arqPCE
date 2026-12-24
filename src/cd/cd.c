@@ -587,8 +587,7 @@ void cdReset(struct Pce* p) {
 	setNext(p->cd);
 }
 
-void cdChangeDisc(struct Pce* p, const struct PceDisc* disc) {
-	struct Cd* const c = p->cd;
+void cdChangeDisc(struct Cd* c, const struct PceDisc* disc) {
 	c->rawAt = -1;
 	c->noDisc = !disc;
 	if (disc) {
@@ -610,8 +609,7 @@ static void soon(int32_t* t) {
 	*t = *t != CD_NEVER && (*t < 0 || *t > (1 << 28)) ? 0 : *t;
 }
 
-void cdLoaded(struct Pce* p) {
-	struct Cd* const c = p->cd;
+void cdLoaded(struct Cd* c) {
 	struct CdState* const s = &c->s;
 	bool* const flagged[] = {
 		&s->request, &s->acknowledge, &s->taken, &s->reading, &s->playAfter, &s->audioWait, &s->subcode, &s->end, &s->half,

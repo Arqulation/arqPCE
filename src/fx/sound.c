@@ -76,12 +76,14 @@ void fxVoiceNibble(struct FxState* s, unsigned n, unsigned nibble) {
 }
 
 // What the voice gives the mixer now, part of the way from its last level to this one
-void fxVoiceLevel(struct FxState* s, unsigned n, int32_t now, unsigned part, unsigned of) {
+void fxVoiceLevel(struct Fx* f, unsigned n, int32_t now, unsigned part, unsigned of) {
+	struct FxState* const s = &f->s;
+	int32_t const loud = VOICE_LEVEL / 16 * f->cd.voiceVolume / 100;
 	struct FxVoice* const v = &s->voice[n];
 	bool const smooth = s->voiceControl >> (2 + n) & 1;
 	int const level = smooth ? v->before + (v->level - v->before) * (int) part / (int) of : v->level;
-	int32_t const left = level * (VOICE_LEVEL / 16) / 128 * s->loud[2 * n] / MOST;
-	int32_t const right = level * (VOICE_LEVEL / 16) / 128 * s->loud[2 * n + 1] / MOST;
+	int32_t const left = level * loud / 128 * s->loud[2 * n] / MOST;
+	int32_t const right = level * loud / 128 * s->loud[2 * n + 1] / MOST;
 	if (left != v->left || right != v->right) {
 		mixerAdd(&s->mix, (uint32_t) (now + s->soundOffset) / (PCE_SAMPLE / MIXER_PHASES), left - v->left, right - v->right);
 		v->left = left;
@@ -93,7 +95,8 @@ void fxVoiceLevel(struct FxState* s, unsigned n, int32_t now, unsigned part, uns
 
 void fxMusic(struct Fx* f) {
 	struct FxState* const s = &f->s;
-	cdPlayPart(&f->cd, &s->mix, s->soundOffset, 2 * CD_MUSIC_LEVEL * s->loud[4] / MOST, 2 * CD_MUSIC_LEVEL * s->loud[5] / MOST);
+	int32_t const loud = 2 * CD_MUSIC_LEVEL * f->cd.musicVolume / 100;
+	cdPlayPart(&f->cd, &s->mix, s->soundOffset, loud * s->loud[4] / MOST, loud * s->loud[5] / MOST);
 }
 
 void fxSoundEnd(struct Fx* f, int32_t end) {

@@ -208,7 +208,7 @@ void fxKingLine(struct Fx* f, unsigned line) {
 			if (!part && s->king[KING_VOICES] >> n & 1) {
 				voiceStep(s, n);
 			}
-			fxVoiceLevel(s, n, s->lineAt + (int32_t) i * (FX_LINE / 2), part + 1, every);
+			fxVoiceLevel(f, n, s->lineAt + (int32_t) i * (FX_LINE / 2), part + 1, every);
 		}
 	}
 }

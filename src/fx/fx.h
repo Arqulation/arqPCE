@@ -116,7 +116,7 @@ struct FxState {
 	uint8_t voiceControl, loud[6]; // the voices' left and right, and the disc's
 
 	uint8_t ram[FX_RAM];
-	uint8_t backup[FX_BACKUP], card[FX_CARD];
+	uint8_t saves[FX_BACKUP + FX_CARD]; // the console's own, and the card's
 	uint16_t kram[FX_KRAM];
 	struct Vdc vdc[2];
 };
@@ -124,7 +124,11 @@ struct FxState {
 struct Fx {
 	struct FxState s;
 	uint8_t bios[FX_BIOS];
+	// What's plugged in, and what it says this frame: a pad's buttons as it sends them, or a mouse's two (bits 16 and 17)
+	// and how far it went
+	enum FxPort { FX_PAD, FX_MOUSE, FX_NOTHING } port[2];
 	uint32_t buttons[2];
+	int motionX[2], motionY[2];
 	struct Cd cd; // the drive alone: its interface is King
 	uint32_t yuv[512]; // the colours, as Y8U8V8
 	// Video: what's left of the transfer, and the strip shown now with the one decoded for after it
@@ -151,6 +155,10 @@ void fxInsert(struct Fx* f, const struct PceDisc* disc);
 bool fxLoad(struct Fx* f, const uint8_t* bios, size_t size);
 void fxReset(struct Fx* f);
 void fxRunFrame(struct Fx* f);
+// Between frames
+size_t fxStateSize(void);
+void fxSave(const struct Fx* f, uint8_t* data);
+bool fxLoadState(struct Fx* f, const uint8_t* data, size_t size); // false, with nothing changed, if it's not one
 
 // --- Inside ---
 
@@ -167,4 +175,4 @@ void fxSoundWrite(struct Fx* f, uint32_t port, uint8_t value);
 void fxSoundEnd(struct Fx* f, int32_t end); // of the frame
 void fxMusic(struct Fx* f); // the disc's next piece
 void fxVoiceNibble(struct FxState* s, unsigned n, unsigned nibble);
-void fxVoiceLevel(struct FxState* s, unsigned n, int32_t now, unsigned part, unsigned of);
+void fxVoiceLevel(struct Fx* f, unsigned n, int32_t now, unsigned part, unsigned of);
