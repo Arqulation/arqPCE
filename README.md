@@ -28,7 +28,7 @@ The one that stopped was the Games Express disc, which has been fixed since.
 | ADPCM | Done | `okitest`'s flags and 17-bit length are as its author read them on a console. The voice decoded matches Beetle PCE's (correlation over 0.9 in 25 of 28 tenths of a second) | How loud it is beside the rest |
 | Fader, saves' memory, CD-ROM² interrupts | Done | `cdtest` | With games |
 | Super System Card | Done | 12 free discs that need it | With games |
-| Memory Base 128 | Done | Driven by a program as the notes on it say: waking it, writing, reading back, and a state in the middle of a read (`padtest`) | With a game's own save |
+| Memory Base 128 | Done | Driven by a program as the notes on it say: waking it, writing, reading back, and a state in the middle of a read (`padtest`). One game saved to it, listed the file, loaded it and deleted it. With it plugged in, the discs that don't look for it run as before | Other games' saves |
 | Arcade Card | Done | One free disc that needs it, and `cdtest` | With games |
 | PC-FX | New: processor, both displays, backgrounds, video, sound, drive, pads, mouse, saves' memory, save states | 20 commercial discs, each run ten minutes with buttons pressed at random: none crashed or stopped. The processor passes 1.5 million checks made from its manual. A state replays exactly (`fxfuzz`), and 1,480 states with bytes changed at random ran without a memory error. On a handheld's slow core (one of the Retroid Pocket Classic 6's), the slowest of 11 discs ran at 95 frames a second; full speed is 60 | Any game played through, how the sound is balanced, the mouse with a game. docs/OPEN.md has what's inferred |
 
