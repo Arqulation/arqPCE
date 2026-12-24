@@ -22,6 +22,9 @@ enum {
 #define REQUEST_FALLS CD_US(1.1) // after the program's ACK
 #define NEXT_BYTE 54             // from one byte of data to the next
 #define NEXT_COMMAND_BYTE CD_US(20)
+// From a sector's last byte to the next one's first, when it has that already. A loader looks for this pause after the
+// last byte, and gives the read up if an interrupt of its own lasted longer.
+#define NEXT_SECTOR CD_MS(1)
 #define THINKS CD_US(300)        // before it answers a command
 #define SECTOR_FIFTHS 1431818    // five sectors' time: 75 a second
 #define SPIN_UP CD_MS(1800)
@@ -186,7 +189,7 @@ static void nextSector(struct Cd* c, int32_t now) {
 	memcpy(s->sector, driveRaw(c, s->wanted) + 16, CD_SECTOR);
 	s->at = 0;
 	s->bus = s->sector[0];
-	ask(s, now + CD_US(20));
+	ask(s, now + (c->standard ? CD_US(20) : NEXT_SECTOR));
 	// The buffer has room again
 	if (s->headAt == CD_NEVER && s->ahead - s->wanted < CD_AHEAD && s->ahead < c->disc.end) {
 		s->headAt = now + SECTOR_FIFTHS / (c->quick ? 20 : 5);

@@ -40,6 +40,7 @@ of trust is the maker's manual, then a measurement on a console. What another em
 | Question | What arqPCE does | What would settle it |
 | --- | --- | --- |
 | **How long the head takes to move.** No measurement found. | From the disc's geometry: 0.1 s for a short hop, else 0.23 s and up to about 2.7 s more across the whole disc. Disc Speed (Fast) makes it a quarter. | Timings of reads far apart, on a console |
+| **The pause between two sectors the drive has already.** A loader takes there being none as the read's end, even when an interrupt came first. | 1 ms | The same |
 | **How much the drive reads ahead.** | Eight sectors past what was asked for, so a read that follows on doesn't wait. | The same |
 | **How long the disc takes to start.** | 1.8 s from the first command. A look for a disc says not ready meanwhile; any other command waits. | A timing on a console |
 | **The voice chip's clock.** The notes disagree: 32 kHz, or about 0.3% more. | 32 kHz divided by 1 to 16. | A recording of a long sample |
