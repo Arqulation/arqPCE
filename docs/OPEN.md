@@ -72,6 +72,8 @@ of trust is the maker's manual, then a measurement on a console. What another em
 - King's registers, where a document and the games differ: the pages at 0F are bits 0, 4, 8 and 12 (the drive's,
   the backgrounds', the voices' and the video's: in five games those last two differ, and the video is always where
   bit 12 says), and the addresses of backgrounds 2 and 3 are at 28 to 2B.
+- King's line interrupt ends when its status is read. A document has it end when the interrupt is turned off and on
+  again, but a game turns it on with a handler that only reads the status, and would never leave that handler.
 - The PC-FX's sound: how loud the tones, voices and music are against each other, that the levels of 0 to 63 are
   linear, that a voice stops at its limits, and what its smoothing does between two samples. The offsets into the
   colours have 8 bits, not the 7 a document gives: the BIOS's logo has its own at 256.

@@ -218,6 +218,13 @@ int main(int argc, char** argv) {
 		}
 		printf("\n");
 	}
+	for (unsigned n = 0; n < 2; n++) {
+		FILE* const out = fopen(n ? "vdc1.bin" : "vdc0.bin", "wb");
+		if (out) {
+			fwrite(fx.s.vdc[n].vram, 2, VDC_WORDS, out);
+			fclose(out);
+		}
+	}
 	FILE* const kram = fopen("kram.bin", "wb");
 	if (kram) {
 		fwrite(fx.s.kram, 1, sizeof fx.s.kram, kram);

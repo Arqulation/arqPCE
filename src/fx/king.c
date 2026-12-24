@@ -296,7 +296,10 @@ uint32_t fxKingRead(struct Fx* f, unsigned a, bool wide) {
 		if (a & 2) {
 			return bus;
 		}
-		return s->kingSelect | s->kingEvents | (wide ? bus << 16 : 0);
+		uint32_t const v = s->kingSelect | s->kingEvents | (wide ? bus << 16 : 0);
+		// A game turns the line's interrupt on with a handler that only reads this, so that must be enough to end it
+		s->kingEvents &= ~EVENT_RASTER;
+		return v;
 	}
 	unsigned const r = s->kingSelect;
 	uint32_t v;
