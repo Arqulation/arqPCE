@@ -68,7 +68,11 @@ of trust is the maker's manual, then a measurement on a console. What another em
   the same priority, and what cellophane "in front" does. A document has the constant colour in front then, but games
   that set it need each layer mixed with what's behind it, as without it: with the constant their menus stay dark and
   their titles go. So here it only keeps the constant colour from being the back. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet:
-  King's second picture, taken to be what's around the first background when that isn't endless.
+  King's second picture. It isn't simply what's around the first background when that isn't endless: a game has the
+  same picture as both, and would show everyone twice. Around a turned one it would change nothing in any game run.
+- The PC-FX's 256-colour mode: a document has bit 6 of the mixer's register 0 give it to the HuC6270s' backgrounds and bit
+  7 to their sprites. Bit 7 does. With bit 6 set two games' backgrounds are right in 16 colours and wrong in 256, one of
+  them with the second display's off, so it does nothing here.
 - King's registers, where a document and the games differ: the pages at 0F are bits 0, 4, 8 and 12 (the drive's,
   the backgrounds', the voices' and the video's: in five games those last two differ, and the video is always where
   bit 12 says), and the addresses of backgrounds 2 and 3 are at 28 to 2B.

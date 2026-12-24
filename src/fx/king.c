@@ -568,8 +568,12 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 		on[LAYER_SPRITES] = mode & 0x200;
 		for (unsigned x = 0; x < width; x++) {
 			// The second display is in front: the BIOS puts its cursor and text there, over the first's buttons
-			uint16_t const a = two[x] & 15 ? two[x] : one[x] & 15 ? one[x] : 0;
+			uint16_t a = two[x] & 15 ? two[x] : one[x] & 15 ? one[x] : 0;
 			bool const sprite = a & VDC_SPRITE;
+			if (sprite && mode & 0x80) {
+				// 256 colours: the first display has the upper four bits of a dot's number, the second the lower
+				a = (uint16_t) (VDC_SPRITE | (one[x] & VDC_SPRITE ? one[x] & 15 : 0) << 4 | (two[x] & VDC_SPRITE ? two[x] & 15 : 0));
+			}
 			layer[LAYER_TILES][x] = layer[LAYER_SPRITES][x] = CLEAR;
 			if (a) {
 				uint32_t const c = f->yuv[((a & 255u) + (s->mixer[4] >> (sprite ? 8 : 0) & 255) * 2) & 511];
