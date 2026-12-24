@@ -276,12 +276,29 @@ unsigned rainbowStrip(struct Rainbow* r, const uint8_t* p, unsigned size, uint32
 		at += 128;
 	}
 	struct Bits b = { p, at, end, 0, 0 };
-	if (first) {
-		r->scale = peek(&b, 9) & 15;
-		b.count -= 9;
-	}
 	int level[3] = { 0 };
 	for (unsigned block = 0; block < RAINBOW_WIDTH / 16; block++) {
+		if (peek(&b, 5) == 0x1F) {
+			r->scale = peek(&b, 9) & 15;
+			b.count -= 9;
+		}
+		if (peek(&b, 7) == 0x7B) {
+			// Blocks with nothing in them, as many as a run of zeros and the 1 after it
+			b.count -= 7;
+			unsigned const code = r->codes[0][peek(&b, 12)];
+			unsigned const many = (code >> 4 & 255) + 1;
+			if ((code & 15) != 1 || block + many > RAINBOW_WIDTH / 16) {
+				return end;
+			}
+			b.count -= (code >> 12) + 1;
+			for (unsigned y = 0; y < 16; y++) {
+				for (unsigned x = 0; x < many * 16; x++) {
+					dots[y * RAINBOW_WIDTH + block * 16 + x] = RAINBOW_COLOUR;
+				}
+			}
+			block += many - 1;
+			continue;
+		}
 		uint8_t s[6][64];
 		for (unsigned i = 0; i < 6; i++) {
 			if (!square(r, &b, i > 3, &level[i > 3 ? i - 3 : 0], s[i])) {

@@ -104,6 +104,20 @@ int main(void) {
 	finish();
 	check("the next strip", rainbow.exact && all(0x808080));
 
+	// Blocks left out: one, then 15 after a new scale, as games have at a picture's edge
+	start(0xF8);
+	code("1111011 00 1 11111 0100 1111011 111101101111 1");
+	finish();
+	check("a strip with nothing in it", rainbow.exact && all(RAINBOW_COLOUR));
+	start(0xF8);
+	code("1111011 111101110111 1");
+	finish();
+	check("sixteen blocks left out", rainbow.exact && all(RAINBOW_COLOUR));
+	start(0xF8);
+	code("1111011 00 1 1111011 111101110111 1");
+	finish();
+	check("one too many", !rainbow.exact);
+
 	// Runs: 16 colours. A run of 3, one of 256, and one that goes on into the next line
 	start(0xF0);
 	byte(0x53);

@@ -94,6 +94,9 @@ struct FxState {
 	uint16_t kingEvents;  // what it interrupts for, as its status register has them
 	bool copying;         // the drive's data, into its memory
 	bool half;            // of a halfword: its low byte is there
+	bool sending;         // a program gives the drive bytes by itself, through a buffer of one
+	bool sendFull;
+	uint8_t send;
 	uint8_t low;
 	uint16_t program[16];
 	struct FxVoice {

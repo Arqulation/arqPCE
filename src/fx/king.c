@@ -63,6 +63,12 @@ static void copy(struct Fx* f, int32_t now) {
 	if (!(s->king[KING_BUS_MODE] & 2) || !d->request) {
 		return;
 	}
+	if (s->sendFull && (lines(f) >> 2 & 7) == (s->king[KING_EXPECTED] & 7)) {
+		s->sendFull = false;
+		d->out = s->send;
+		driveTake(&f->cd, now);
+		return;
+	}
 	if ((lines(f) >> 2 & 7) != (s->king[KING_EXPECTED] & 7)) {
 		// Only once for each phase the program didn't expect
 		if (s->copying || !(s->king[KING_BUS_MODE] & 0x100)) {
@@ -129,7 +135,7 @@ static void voiceEvent(struct FxState* s, unsigned n, unsigned what) {
 static void voiceStep(struct FxState* s, unsigned n) {
 	struct FxVoice* const v = &s->voice[n];
 	const uint32_t* const r = &s->king[KING_VOICE_AT + 4 * n];
-	fxVoiceNibble(s, n, s->kram[v->at | (s->king[KING_PAGES] >> 12 & 1) << 18] >> 4 * v->nibble & 15);
+	fxVoiceNibble(s, n, s->kram[v->at | (s->king[KING_PAGES] >> 8 & 1) << 18] >> 4 * v->nibble & 15);
 	v->nibble = (v->nibble + 1) & 3;
 	if (v->nibble) {
 		return;
@@ -170,7 +176,7 @@ static void video(struct Fx* f, unsigned line) {
 		return;
 	}
 	f->videoLeft--;
-	const uint16_t* const page = s->kram + (s->king[KING_PAGES] >> 8 & 1 ? 0x40000 : 0);
+	const uint16_t* const page = s->kram + (s->king[KING_PAGES] >> 12 & 1 ? 0x40000 : 0);
 	uint8_t bytes[STRIP_BYTES];
 	for (unsigned i = 0; i < STRIP_BYTES / 2; i++) {
 		uint16_t const v = page[(f->videoAt + i) & 0x3FFFF];
@@ -228,10 +234,13 @@ static void busWrite(struct Fx* f, unsigned r, uint32_t was, uint32_t v) {
 		break;
 	case KING_BUS_MODE:
 		s->copying &= v >> 1 & 1;
+		s->sending &= v >> 1 & 1;
+		s->sendFull &= v >> 1 & 1;
 		s->king[r] = v & 0xFF;
 		break;
 	case KING_BUS_START:
 		s->copying = s->king[KING_COPY] & 1;
+		s->sending = s->sendFull = false;
 		s->half = false;
 		copy(f, now);
 		break;
@@ -249,6 +258,9 @@ static void busWrite(struct Fx* f, unsigned r, uint32_t was, uint32_t v) {
 // Whether a byte waits that a program copying by itself may take or give at 606
 static bool ready(const struct Fx* f) {
 	const struct FxState* const s = &f->s;
+	if (s->sending) {
+		return !s->sendFull; // it has room for a byte, whether or not the drive wants one
+	}
 	return s->king[KING_BUS_MODE] & 2 && !s->copying && f->cd.s.request && (lines(f) >> 2 & 7) == (s->king[KING_EXPECTED] & 7);
 }
 
@@ -261,7 +273,7 @@ static uint32_t busRead(struct Fx* f, unsigned r, bool upper) {
 	case KING_BUS_STATUS:
 		if (upper) {
 			uint32_t const v = onBus(f);
-			if (ready(f)) {
+			if (ready(f) && !s->sending) {
 				driveTake(&f->cd, s->cpu.clock);
 			}
 			return v << 16;
@@ -331,7 +343,14 @@ void fxKingWrite(struct Fx* f, unsigned a, uint32_t value, bool wide) {
 		s->programAddress = value & 15;
 	}
 	if (r == KING_BUS_STATUS) {
-		if (a & 2 && ready(f)) {
+		if (!(a & 2)) {
+			s->sending = s->king[KING_BUS_MODE] >> 1 & 1;
+			s->sendFull = false;
+		} else if (s->sending) {
+			s->send = (uint8_t) value;
+			s->sendFull = true;
+			copy(f, s->cpu.clock);
+		} else if (ready(f)) {
 			f->cd.s.out = (uint8_t) value;
 			driveTake(&f->cd, s->cpu.clock);
 		}

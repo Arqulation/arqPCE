@@ -70,7 +70,8 @@ of trust is the maker's manual, then a measurement on a console. What another em
   for it. King's register 5 is taken to be an NCR 5380's, from how the BIOS uses it. Not there yet: save
   states, King's second picture around a turned background, and endless scrolling.
 - King's registers, where a document and the games differ: the pages at 0F are bits 0, 4, 8 and 12 (the drive's,
-  the backgrounds', the video's and the voices'), and the addresses of backgrounds 2 and 3 are at 28 to 2B.
+  the backgrounds', the voices' and the video's: in five games those last two differ, and the video is always where
+  bit 12 says), and the addresses of backgrounds 2 and 3 are at 28 to 2B.
 - The PC-FX's sound: how loud the tones, voices and music are against each other, that the levels of 0 to 63 are
   linear, that a voice stops at its limits, and what its smoothing does between two samples. The offsets into the
   colours have 8 bits, not the 7 a document gives: the BIOS's logo has its own at 256.
@@ -78,4 +79,5 @@ of trust is the maker's manual, then a measurement on a console. What another em
   coded strips and 15 of runs all decode to exactly their end. Inferred: a few of the long codes, which follow from
   the order of the rest and were hardly or never seen; that the scale is for all but the level of a colour; how
   the scaled tables round; that the drawn strip is the one handed over 16 lines before; that colour 0 of the runs is
-  see-through. Its registers 204 to 214 do nothing here.
+  see-through. Games also leave blocks out, with a code the BIOS never has: what
+  shows there is taken to be see-through, and the levels to go on after it from before. Its registers 204 to 214 do nothing here.

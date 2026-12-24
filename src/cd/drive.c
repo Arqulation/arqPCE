@@ -632,6 +632,10 @@ static bool runStandard(struct Cd* c, int32_t now) {
 	case 0x25:
 		fail(c, now, BAD_COMMAND);
 		return true;
+	case 0xDB: // games that find the console's own drive send this until it succeeds. What it does isn't known.
+	case 0xDC:
+		finish(s, now, GOOD, 0);
+		return true;
 	case 0x28:
 		if (!big(b + 7, 2)) {
 			finish(s, now, GOOD, 0);
@@ -639,6 +643,17 @@ static bool runStandard(struct Cd* c, int32_t now) {
 		}
 		read(c, now, big(b + 2, 4), big(b + 7, 2));
 		return true;
+	case 0xA8: { // the same, with room for more sectors
+		int32_t const many = big(b + 6, 4);
+		if (many < 0 || many > c->disc.end) {
+			fail(c, now, BAD_ADDRESS);
+		} else if (!many) {
+			finish(s, now, GOOD, 0);
+		} else {
+			read(c, now, big(b + 2, 4), many);
+		}
+		return true;
+	}
 	case 0x42:
 		replyLong(c, now, b[2] & 0x40 ? 16 : 4, (unsigned) big(b + 7, 2));
 		return true;
