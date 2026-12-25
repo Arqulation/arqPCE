@@ -30,6 +30,15 @@ static bool loaded;
 static bool isFx; // what's loaded runs on the PC-FX, and pce isn't used
 static struct PcfxFrame fxFrame;
 
+// Link Mode Together: a second console with the same card, controller 2's, and how the two are shown
+static struct Pce* second;
+static struct PceLink cable;
+static bool secondStarted; // it has the first's save memory
+enum { SHOW_SIDE, SHOW_STACKED, SHOW_FIRST, SHOW_SECOND, SHOWS };
+static int screens, screensOption;
+static unsigned shownWidth, shownHeight;
+static double shownAspect;
+
 #define CARD_EXTENSIONS "pce|sgx"
 #define EXTENSIONS CARD_EXTENSIONS "|" DISC_EXTENSIONS "|zip|7z"
 
@@ -77,6 +86,15 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_pce_mouse_speed", "Mouse Speed", NULL, "How far the pointer goes for each move of the mouse.",
 		NULL, "input", { { "50", "50%" }, { "75", "75%" }, { "100", "100%" }, { "150", "150%" }, { "200", "200%" },
 		{ NULL, NULL } }, "100" },
+	{ "arq_pce_link", "Link Mode", NULL,
+		"The link cable of the handheld consoles (PC Engine GT, TurboExpress), for the HuCards with a mode for it. "
+		"Together: two consoles with the same card on this device, the second on controller 2 or netplay's second "
+		"player. Applies when a game next starts.",
+		NULL, "link", { { "together", "Together" }, { "off", "Off" }, { NULL, NULL } }, "off" },
+	{ "arq_pce_link_screen", "Screen Layout", NULL,
+		"How the two consoles' pictures are arranged. R2 and L2 change it while playing.",
+		NULL, "link", { { "side by side", "Side by Side" }, { "top and bottom", "Top and Bottom" }, { "player 1", "Player 1 Only" },
+		{ "player 2", "Player 2 Only" }, { NULL, NULL } }, "side by side" },
 	{ "arq_pce_cd_memory", "CD-ROM Memory", NULL,
 		"What a disc has beside the CD-ROM unit's own memory. Arcade Card: the most, and right for nearly every "
 		"disc. Super System Card: 192 KB. None: the first System Cards'. Applies when a game next starts.",
@@ -103,6 +121,7 @@ static struct retro_core_option_v2_category categories[] = {
 	{ "video", "Video", "How the picture is shown." },
 	{ "audio", "Audio", "The sound." },
 	{ "input", "Input", "The controllers." },
+	{ "link", "Link", "Two consoles joined by a cable." },
 	{ "media", "Media and Saves", "The CD-ROM unit and its discs." },
 	{ NULL, NULL, NULL },
 };
@@ -172,19 +191,28 @@ void retro_get_system_info(struct retro_system_info* info) {
 // The options that only a PC Engine has aren't listed for a PC-FX disc
 static void showOptions(void) {
 	static const char* const names[] = {
-		"arq_pce_mode", "arq_pce_model", "arq_pce_system_card", "arq_pce_crop", "arq_pce_sound_chip", "arq_pce_multitap", "arq_pce_cd_memory",
-		"arq_pce_memory_base",
+		"arq_pce_mode", "arq_pce_model", "arq_pce_system_card", "arq_pce_crop", "arq_pce_sound_chip", "arq_pce_cd_memory", "arq_pce_memory_base",
 	};
 	for (unsigned i = 0; i < sizeof names / sizeof *names; i++) {
 		struct retro_core_option_display const d = { names[i], !isFx };
 		environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, (void*) &d);
 	}
+	struct retro_core_option_display const cards = { "arq_pce_link", !isFx && !pce.cd };
+	environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, (void*) &cards);
+	struct retro_core_option_display const linked = { "arq_pce_link_screen", second != NULL };
+	environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, (void*) &linked);
+	struct retro_core_option_display const tap = { "arq_pce_multitap", !isFx && !second };
+	environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, (void*) &tap);
 }
 
 static struct retro_game_geometry geometryNow(void) {
 	if (isFx) {
 		unsigned const width = fxFrame.width ? fxFrame.width : 256, height = fxFrame.height ? fxFrame.height : 240;
 		return (struct retro_game_geometry) { width, height, PCE_MAX_WIDTH, PCE_MAX_HEIGHT, (float) (1024 * (2.0 / 7) / height) };
+	}
+	if (second) {
+		return (struct retro_game_geometry) { shownWidth ? shownWidth : 512, shownHeight ? shownHeight : 224, 2 * PCE_MAX_WIDTH,
+			2 * PCE_MAX_HEIGHT, (float) (shownWidth ? shownAspect : 2048 * (2.0 / 7) / 224) };
 	}
 	return (struct retro_game_geometry) { pce.width ? pce.width : 256, pce.height ? pce.height : 224, PCE_MAX_WIDTH, PCE_MAX_HEIGHT,
 		(float) (pce.width ? pce.aspect : 1024 * (2.0 / 7) / 224) };
@@ -250,14 +278,18 @@ static int mouseRestX[PCE_PLAYERS], mouseRestY[PCE_PLAYERS]; // hundredths of a 
 static bool secondHeld; // another player than the first has pressed something
 
 static void describeButtons(void) {
-	struct retro_input_descriptor descriptors[PCE_PLAYERS * BUTTONS + 1];
+	struct retro_input_descriptor descriptors[PCE_PLAYERS * BUTTONS + 5];
 	size_t n = 0;
 	for (unsigned port = 0; isFx && port < FX_PLAYERS; port++) {
 		for (size_t i = 0; i < FX_BUTTONS && (devices[port] == RETRO_DEVICE_JOYPAD || devices[port] == PCE_DEVICE_PAD6); i++) {
 			descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_JOYPAD, 0, fxButtons[i].id, fxButtons[i].name };
 		}
 	}
-	for (unsigned port = 0; !isFx && port < PCE_PLAYERS; port++) {
+	for (unsigned port = 0; second && port < 2; port++) {
+		descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2, "Next Layout" };
+		descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2, "Previous Layout" };
+	}
+	for (unsigned port = 0; !isFx && port < (second ? 2 : PCE_PLAYERS); port++) {
 		size_t const count = devices[port] == RETRO_DEVICE_JOYPAD ? BUTTONS_OF_TWO : devices[port] == PCE_DEVICE_PAD6 ? BUTTONS : 0;
 		for (size_t i = 0; i < count; i++) {
 			descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_JOYPAD, 0, buttons[i].id, buttons[i].name };
@@ -271,6 +303,13 @@ static void plugIn(void) {
 	for (unsigned n = 0; n < PCE_PLAYERS; n++) {
 		pce.port[n] = devices[n] == RETRO_DEVICE_JOYPAD ? PCE_PAD : devices[n] == PCE_DEVICE_PAD6 ? PCE_PAD6
 			: devices[n] == RETRO_DEVICE_MOUSE ? PCE_MOUSE : PCE_NOTHING;
+	}
+	if (second) {
+		// One controller each
+		second->port[0] = pce.port[1];
+		pce.port[1] = PCE_NOTHING;
+		pce.tap = second->tap = false;
+		return;
 	}
 	bool const automatic = !optionIs(environ_cb, "arq_pce_multitap", "enabled") && !optionIs(environ_cb, "arq_pce_multitap", "disabled");
 	pce.tap = automatic ? secondHeld : optionIs(environ_cb, "arq_pce_multitap", "enabled");
@@ -349,6 +388,11 @@ static void readControllers(void) {
 			plugIn();
 		}
 	}
+	if (second) {
+		second->buttons[0] = pce.buttons[1];
+		second->motionX[0] = pce.motionX[1];
+		second->motionY[0] = pce.motionY[1];
+	}
 }
 
 // --- Running ---
@@ -369,6 +413,120 @@ static void readOptions(void) {
 		drive->quick = optionIs(environ_cb, "arq_pce_cd_speed", "fast");
 	}
 	plugIn();
+	if (second) {
+		second->mode = pce.mode;
+		second->overscan = pce.overscan;
+		pceSetCentredSound(second, pce.s.psg.centred);
+	}
+	// R2 and L2 change the layout too; the option wins only when it changes
+	static const struct OptionChoice layouts[] = { { "side by side", SHOW_SIDE }, { "top and bottom", SHOW_STACKED },
+		{ "player 1", SHOW_FIRST }, { "player 2", SHOW_SECOND } };
+	int const layout = optionChoice(environ_cb, "arq_pce_link_screen", layouts, SHOWS, SHOW_SIDE);
+	screens = layout != screensOption ? layout : screens;
+	screensOption = layout;
+}
+
+// --- Link Mode ---
+
+static bool linkSecond(void) {
+	second = calloc(1, sizeof *second);
+	if (!second || !pceLoad(second, pce.rom, (size_t) pce.romBanks * 0x2000, pce.model)) {
+		free(second);
+		second = NULL;
+		return false;
+	}
+	pceLink(&cable, &pce, second);
+	secondStarted = false;
+	shownWidth = shownHeight = 0;
+	screensOption = -1;
+	return true;
+}
+
+static void unlinkSecond(void) {
+	if (second) {
+		pceUnlink(&cable);
+		pceUnload(second);
+		free(second);
+		second = NULL;
+	}
+}
+
+static void changeLayout(void) {
+	static bool held[2][2];
+	for (unsigned port = 0; port < 2; port++) {
+		for (unsigned k = 0; k < 2; k++) {
+			bool const now = input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, k ? RETRO_DEVICE_ID_JOYPAD_R2 : RETRO_DEVICE_ID_JOYPAD_L2) != 0;
+			screens = now && !held[port][k] ? (screens + (k ? 1 : SHOWS - 1)) % SHOWS : screens;
+			held[port][k] = now;
+		}
+	}
+}
+
+// A console's picture in the middle of its part, black around it
+static void place(uint32_t* to, unsigned pitch, unsigned width, unsigned height, const struct Pce* p) {
+	unsigned const w = p->picture ? p->width : 0, h = p->picture ? p->height : 0;
+	unsigned const left = (width - w) / 2, top = (height - h) / 2;
+	for (unsigned y = 0; y < height; y++, to += pitch) {
+		if (y < top || y >= top + h) {
+			memset(to, 0, width * sizeof *to);
+			continue;
+		}
+		memset(to, 0, left * sizeof *to);
+		memcpy(to + left, p->picture + (y - top) * p->pitch, w * sizeof *to);
+		memset(to + left + w, 0, (width - left - w) * sizeof *to);
+	}
+}
+
+static void runTogether(void) {
+	if (!secondStarted) {
+		// The first's save memory came after the game did
+		memcpy(second->s.backup, pce.s.backup, PCE_BACKUP);
+		secondStarted = true;
+	}
+	changeLayout();
+	pceLinkRunFrame(&cable);
+
+	// One console's sound, or both, the second's made as long as the first's: they differ by a sample or two
+	static int16_t mixed[2 * PCE_SOUND_FRAMES];
+	const int16_t* sound = screens == SHOW_SECOND ? second->sound : pce.sound;
+	unsigned frames = screens == SHOW_SECOND ? second->soundFrames : pce.soundFrames;
+	if (screens < SHOW_FIRST && second->soundFrames) {
+		for (unsigned i = 0; i < frames; i++) {
+			unsigned const from = i * second->soundFrames / frames;
+			for (unsigned c = 0; c < 2; c++) {
+				mixed[2 * i + c] = (int16_t) ((pce.sound[2 * i + c] + second->sound[2 * from + c]) / 2);
+			}
+		}
+		sound = mixed;
+	}
+	if (frames) {
+		audio_batch_cb(sound, frames);
+	}
+
+	static uint32_t both[2 * PCE_MAX_WIDTH * PCE_MAX_HEIGHT];
+	const struct Pce* const one = screens == SHOW_SECOND && second->picture ? second : &pce;
+	const uint32_t* picture = one->picture;
+	unsigned width = one->width, height = one->height, pitch = one->pitch;
+	double aspect = one->aspect;
+	if (screens < SHOW_FIRST) {
+		width = second->picture && second->width > width ? second->width : width;
+		height = second->picture && second->height > height ? second->height : height;
+		bool const stacked = screens == SHOW_STACKED;
+		pitch = stacked ? width : 2 * width;
+		place(both, pitch, width, height, &pce);
+		place(both + (stacked ? height * pitch : width), pitch, width, height, second);
+		picture = both;
+		*(stacked ? &height : &width) *= 2;
+		aspect *= stacked ? 0.5 : 2;
+	}
+	if (width != shownWidth || height != shownHeight || aspect != shownAspect) {
+		shownWidth = width;
+		shownHeight = height;
+		shownAspect = aspect;
+		struct retro_game_geometry g = geometryNow();
+		environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &g);
+	}
+	video_cb(picture, width, height, pitch * sizeof(uint32_t));
 }
 
 void retro_reset(void) {
@@ -376,6 +534,10 @@ void retro_reset(void) {
 		pcfxReset();
 	} else if (loaded) {
 		pceReset(&pce);
+		if (second) {
+			pceReset(second);
+			pceLink(&cable, &pce, second);
+		}
 	}
 }
 
@@ -397,6 +559,10 @@ void retro_run(void) {
 			audio_batch_cb(fxFrame.sound, fxFrame.soundFrames);
 		}
 		video_cb(fxFrame.picture, fxFrame.width, fxFrame.height, fxFrame.pitch * sizeof(uint32_t));
+		return;
+	}
+	if (second) {
+		runTogether();
 		return;
 	}
 	unsigned const width = pce.width, height = pce.height;
@@ -583,6 +749,9 @@ bool retro_load_game(const struct retro_game_info* game) {
 	}
 	loaded = true;
 	secondHeld = false;
+	if (!isFx && !pce.cd && pce.model != PCE_SUPERGRAFX && optionIs(environ_cb, "arq_pce_link", "together") && !linkSecond()) {
+		say("arqPCE: there's no memory for a second console");
+	}
 	readOptions();
 	showOptions();
 	describeButtons();
@@ -602,6 +771,7 @@ void retro_unload_game(void) {
 		if (isFx) {
 			pcfxUnload();
 		} else {
+			unlinkSecond();
 			pceUnload(&pce);
 		}
 		discsClose();
@@ -614,7 +784,7 @@ unsigned retro_get_region(void) {
 }
 
 size_t retro_serialize_size(void) {
-	return !loaded ? 0 : isFx ? pcfxStateSize() : pceStateSize(&pce);
+	return !loaded ? 0 : isFx ? pcfxStateSize() : second ? pceLinkStateSize(&cable) : pceStateSize(&pce);
 }
 
 bool retro_serialize(void* data, size_t size) {
@@ -627,12 +797,17 @@ bool retro_serialize(void* data, size_t size) {
 		return true;
 	}
 	// The frontend compares and keeps all of it, whatever this one needs
-	size_t const took = pceSave(&pce, data);
+	size_t const took = second ? pceLinkSave(&cable, data) : pceSave(&pce, data);
 	memset((uint8_t*) data + took, 0, size - took);
 	return true;
 }
 
 bool retro_unserialize(const void* data, size_t size) {
+	if (loaded && second) {
+		bool const ok = pceLinkLoad(&cable, data, size);
+		secondStarted |= ok; // its save memory is the state's
+		return ok;
+	}
 	return loaded && (isFx ? pcfxLoadState(data, size) : pceLoadState(&pce, data, size));
 }
 

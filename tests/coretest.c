@@ -218,14 +218,14 @@ static void inputPoll(void) {
 // CORETEST_AIM="x,y": a light gun held there (-32767 to 32767), trigger twice a second
 // CORETEST_MOUSE="n[,m]": the mouse moves n a frame, right for 2 seconds then left, and m down; left
 // button twice a second
-// CORETEST_HOLD="button,from,to[;...]": a button on controller 1, by libretro's number, held from
+// CORETEST_HOLD="button,from,to[,port][;...]": a button, by libretro's number, held from
 // one frame to before the other
 // CORETEST_LEFT="x,y[,from,to]": the left stick held there, from one frame to before the other
 static int16_t inputState(unsigned port, unsigned device, unsigned index, unsigned id) {
 	const char* hold = benching ? benchHold : getenv("CORETEST_HOLD");
-	for (; hold && port == 0 && device == RETRO_DEVICE_JOYPAD; hold = strchr(hold, ';') ? strchr(hold, ';') + 1 : NULL) {
-		unsigned button = 0, from = 0, to = 0;
-		if (sscanf(hold, "%u,%u,%u", &button, &from, &to) == 3 && id == button && frame >= from && frame < to) {
+	for (; hold && device == RETRO_DEVICE_JOYPAD; hold = strchr(hold, ';') ? strchr(hold, ';') + 1 : NULL) {
+		unsigned button = 0, from = 0, to = 0, on = 0;
+		if (sscanf(hold, "%u,%u,%u,%u", &button, &from, &to, &on) >= 3 && port == on && id == button && frame >= from && frame < to) {
 			return 1;
 		}
 	}
