@@ -84,6 +84,9 @@ A PC-FX disc is known by itself, and needs that console's BIOS there instead: `p
 
 With a PC-FX disc only the volumes, Mouse Speed, Disc Speed and Archives apply, so the others aren't listed.
 
+On 64-bit ARM and x86-64 a PC-FX game's program is recompiled, which changes its speed and nothing else: a state is
+the same to the byte. `ARQPCE_JIT=0` in the environment turns that off. Other processors run it an instruction at a time.
+
 ## Controls
 
 | Pad | RetroPad |
@@ -113,6 +116,7 @@ That makes `arq_pce_libretro.so`. Add `-DARQ_PCE_APP=ON` for the app, `arq_pce`,
     ./build/chiptest                                           # interrupts, card banks, the SuperGrafx
     ./build/fxrun pcfx.rom 6000 600 game.cue                   # a PC-FX disc
     ./build/fxfuzz                                             # the PC-FX's save states
+    ./build/jittest 1 400 3                                    # its recompiler, against the exact processor
     ./build/padtest                                            # the controllers
     ./build/linktest                                           # two consoles on a link cable
     ./build/linkrun --ppm 599:frame.ppm game.pce               # a game on two of them

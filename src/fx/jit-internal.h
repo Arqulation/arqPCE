@@ -131,7 +131,7 @@ static inline uint32_t keyOf(uint32_t pc, unsigned variant) {
 }
 
 static inline uint32_t pcOf(uint32_t key) {
-	return key & 0xFFF00000 & 0x0FFFFFFF ? key | 0xF0000000 : key & 0x0FFFFFFF;
+	return (key & 0x0FF00000) == 0x0FF00000 ? key | 0xF0000000 : key & 0x0FFFFFFF; // (the RAM is two of these megabytes)
 }
 
 uint32_t jitKey(const struct Fx* f, uint32_t pc, bool loaded, unsigned stored);

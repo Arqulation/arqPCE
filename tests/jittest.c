@@ -11,12 +11,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CODE 0x10000
-#define NEXT 0xF000 // the program that picks the next block
+#define CODE (base + 0x10000)
+#define NEXT (base + 0xF000) // the program that picks the next block
 #define BLOCKS 128
 #define BLOCK 64
-#define DATA 0x40000
+#define DATA (base + 0x40000)
 
+static uint32_t base; // the memory's first megabyte or its second
+static uint32_t apart; // how much further every other block is
 static uint32_t seed;
 
 static uint32_t any(void) {
@@ -48,8 +50,12 @@ static unsigned to(void) {
 	return (n >= 2 && n <= 5) || n == 28 ? n / 2 + 6 : n;
 }
 
+static uint32_t place(unsigned b) {
+	return CODE + b * BLOCK + (b & 1 ? apart : 0);
+}
+
 static uint32_t target(void) {
-	return CODE + below(BLOCKS) * BLOCK;
+	return place(below(BLOCKS));
 }
 
 static void instruction(uint32_t pc, bool rewrites, bool stuck) {
@@ -123,7 +129,7 @@ static void program(struct Fx* f, bool rewrites, bool stuck) {
 	op(0x01, 1, 4);
 	op(0x06, 0, 1);
 	for (unsigned b = 0; b < BLOCKS; b++) {
-		uint32_t const start = CODE + b * BLOCK;
+		uint32_t const start = place(b);
 		at = f->s.ram + start;
 		unsigned const size = 4 + 2 * below(20);
 		bool const rounds = !below(3);
@@ -144,7 +150,7 @@ static void program(struct Fx* f, bool rewrites, bool stuck) {
 			put(0x8000 | (below(2) ? 10 : 15) << 9 | ((back - (uint32_t) (at - f->s.ram)) & 0x1FE)); // while not 0, or more
 		}
 		uint32_t const pc = (uint32_t) (at - f->s.ram);
-		uint32_t const there = below(3) || b == BLOCKS - 1 ? NEXT : CODE + (b + 1 + below(BLOCKS - b - 1)) * BLOCK;
+		uint32_t const there = below(3) || b == BLOCKS - 1 ? NEXT : place(b + 1 + below(BLOCKS - b - 1));
 		if (below(3)) {
 			uint32_t const by = there - pc;
 			put(0x2A << 10 | (below(4) ? 0 : 1 << 10) | (by >> 16 & 0x3FF));
@@ -196,6 +202,8 @@ int main(int argc, char** argv) {
 				return 0;
 			}
 			seed = n * 2654435761u | 1;
+			base = n % 4 == 2 ? 0x1A0000 : 0;
+			apart = n % 4 == 3 ? 0x100000 : 0;
 			bool const rewrites = n % 4 == 0, interrupts = n % 3 == 0;
 			program(f[k], rewrites, n % 8 == 1);
 			struct V810* const c = &f[k]->s.cpu;

@@ -60,6 +60,10 @@ come next.
    started by a stand-in for the System Card written for that. Then a System Card and games, on their owner's machine.
 8. **PC-FX** (running games): the V810, the HuC6261, HuC6271, HuC6272 and HuC6273, beside two of this HuC6270. The
    V810 would go in Arqulators, whether or not the Virtual Boy ends up here.
+   Its recompiler (`src/fx/jit*.c`) is laid out like arqGBA's. A block counts its own clocks, and is entered only if
+   nothing can be due before its end; once something has been, three times, it gets a careful copy that looks before
+   each instruction. The exact processor runs new code, what follows a trap or an exception, and what's left of a block
+   when something is due in it. `jittest` runs random programs both ways and compares the whole state every frame.
 
 ## What's shared
 
