@@ -20,7 +20,8 @@ enum {
 	COLD_ROOM = 48 << 10,
 	CAREFUL_AFTER = 3, // events in a block before it gets its careful copy
 	COMPILE_AFTER = 2,
-	IDLE_NOMINATE = 8, // events in a loop in a frame
+	IDLE_SAMPLE = 8,   // one event in this many is looked at
+	IDLE_NOMINATE = 2, // of those, in a loop in a frame
 	IDLE_GIVE_UP = 256, // rounds without anything passed over
 };
 
@@ -58,6 +59,7 @@ struct Block {
 	uint32_t hits, hitFrame;
 	struct Block* twin;     // its careful copy
 	uint8_t* entry;
+	uint8_t* late;          // where it goes when something is due inside it: to its twin, once it has one
 	struct Link* incoming;
 	struct Link* out;
 	unsigned outs;

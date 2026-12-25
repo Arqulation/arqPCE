@@ -985,6 +985,7 @@ bool backendCompile(struct Jit* j, struct Block* b, const struct Inst* in, unsig
 	if (!b->careful) {
 		a64_cmp_w_imm(e, RROOM, worst);
 		emitTo(a64_bcond(e, A64_LE), x.c.p);
+		b->late = BYTES(a64_link_site(&x.c));
 		coldExit(&x, b->pc, b->before);
 	}
 	for (unsigned n = 0; n < count; n++) {

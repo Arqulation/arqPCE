@@ -550,7 +550,7 @@ bool jitRun(struct Fx* f) {
 		code = b->entry;
 	}
 	int32_t const clock = c->clock;
-	for (unsigned rounds = 0; ; rounds++) {
+	for (;;) {
 		j->killed = false;
 		j->h.limit = f->limit;
 		j->h.room = f->limit - c->clock;
@@ -597,53 +597,27 @@ bool jitRun(struct Fx* f) {
 			break;
 		}
 	}
-	j->next = 1;
+	// (From inside a block, the exact processor goes on until a branch)
 	uint32_t const now = c->pc;
+	j->next = now;
+	if (++j->exits[1] % IDLE_SAMPLE == 0) {
+		nominate(j, now);
+	}
 	if (j->h.raw || c->clock >= f->limit) {
-		j->exits[1]++;
-		j->next = now;
 		return c->clock != clock || now != pc;
 	}
-	// Something is due inside the block here
-	uint32_t const here = jitKey(f, now, c->loaded, c->stored);
-	struct Block* const b = find(j, here);
-	if (b && f->limit - c->clock <= MAX_WORST * 2 && !fxJitWanted(f)) {
+	// Something is due inside the block here, which has no careful copy yet
+	struct Block* const b = find(j, jitKey(f, now, c->loaded, c->stored));
+	if (b && !b->twin && f->limit - c->clock <= MAX_WORST * 2 && !fxJitWanted(f) && ++b->fires >= CAREFUL_AFTER) {
 		j->exits[2]++;
-		nominate(j, now);
-		if (!b->valid) {
-			return false;
+		struct Block* const twin = compile(j, b->key, true);
+		if (twin && !j->killed) {
+			b->twin = twin;
+			backendLink(b->late, twin->entry);
+			return true; // to go into it
 		}
-		if (!b->twin && ++b->fires >= CAREFUL_AFTER) {
-			b->twin = compile(j, here, true);
-			if (j->killed) {
-				j->next = now;
-				return false;
-			}
-		}
-		if (b->twin) {
-			j->h.limit = f->limit;
-			j->h.room = f->limit - c->clock;
-			j->h.flags = backendFlags(c->psw);
-			j->h.link = j->h.raw = 0;
-			j->killed = false;
-			j->enter(j->map, b->twin->entry);
-			c->clock = (int32_t) ((uint32_t) j->h.limit - (uint32_t) j->h.room);
-			if (!j->h.raw) {
-				c->pc = j->h.pc;
-				c->psw = (c->psw & ~15u) | backendPsw(j->h.flags);
-				c->loaded = j->h.after & 1;
-				c->stored = (uint8_t) (j->h.after >> 8);
-			}
-			f->loop.changed |= j->h.wrote;
-			j->h.wrote = 0;
-			j->next = c->pc;
-			return c->clock != clock || c->pc != pc;
-		}
-		j->next = now;
-		return c->clock != clock || now != pc;
 	}
 	j->exits[3]++;
-	j->next = now;
 	return c->clock != clock || now != pc;
 }
 
@@ -684,7 +658,7 @@ void jitFree(struct Fx* f) {
 		return;
 	}
 	if (j->stats) {
-		fprintf(stderr, "jit: compiled %llu careful %llu back %llu gone %llu flushed %llu; entered %llu, exact %llu, left unlinked %llu late %llu due %llu other %llu; rounds passed over %llu\n",
+		fprintf(stderr, "jit: compiled %llu careful %llu back %llu gone %llu flushed %llu; entered %llu, exact %llu, left unlinked %llu, for good %llu, for a careful copy %llu, inside %llu; rounds passed over %llu\n",
 			(unsigned long long) j->compiled, (unsigned long long) j->carefuls, (unsigned long long) j->revived, (unsigned long long) j->kills,
 			(unsigned long long) j->flushes, (unsigned long long) j->entries, (unsigned long long) j->stepped, (unsigned long long) j->exits[0],
 			(unsigned long long) j->exits[1], (unsigned long long) j->exits[2], (unsigned long long) j->exits[3], (unsigned long long) j->skips);
