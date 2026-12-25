@@ -16,15 +16,27 @@
 #include <stdlib.h>
 #include <string.h>
 
+// A line that goes high takes a while to be seen so at the cable's other end; one that goes low is at once. The
+// programs count on both. They look 35 cycles after they change a line, where a controller is read after 9, and
+// they take the first CLR they see for an answer, though the other console raises its own for 9 cycles whenever
+// it reads its controller.
+// How long isn't known: from 10 to 28 cycles two games find each other whenever they meet, and with less or more they
+// sometimes don't.
+#define RISE (3 * 18) // ticks
+
+// What has been high since then: the newest value that isn't after it, and all it had in that time
 static uint8_t linesAt(const struct PceLinkEnd* e, int64_t at) {
-	// The newest that isn't after it
-	for (uint32_t i = e->count; i > e->first;) {
+	uint8_t seen = 3;
+	for (uint32_t i = e->count; i != e->first;) {
 		const struct PceLines* const l = &e->lines[--i % PCE_LINK_LINES];
 		if (l->at <= at) {
-			return l->value;
+			seen &= l->value;
+			if (l->at <= at - RISE) {
+				return seen;
+			}
 		}
 	}
-	return e->before;
+	return seen & e->before;
 }
 
 unsigned pceLinkReads[4]; // for the tests: how often each pair of lines was seen
@@ -41,7 +53,8 @@ bool pceLinkRead(struct Pce* p, int32_t now, uint8_t* value) {
 		l->catching = false;
 	}
 	uint8_t const lines = linesAt(other, at);
-	*value = (uint8_t) ((lines >> 1 & 1) | (lines & p->s.cpu.port & 1) << 1);
+	uint8_t const own = linesAt(&l->end[side], at);
+	*value = (uint8_t) ((lines >> 1 & 1) | (lines & own & 1) << 1);
 	pceLinkReads[*value]++;
 	return true;
 }
@@ -88,7 +101,7 @@ void pceUnlink(struct PceLink* l) {
 static void forget(struct PceLink* l) {
 	int64_t const a = l->end[0].base + l->end[0].console->s.cpu.clock;
 	int64_t const b = l->end[1].base + l->end[1].console->s.cpu.clock;
-	int64_t const least = a < b ? a : b;
+	int64_t const least = (a < b ? a : b) - RISE;
 	for (unsigned i = 0; i < 2; i++) {
 		struct PceLinkEnd* const e = &l->end[i];
 		while (e->first != e->count && e->lines[e->first % PCE_LINK_LINES].at <= least) {
@@ -119,9 +132,9 @@ void pceLinkRunFrame(struct PceLink* l) {
 
 // --- States ---
 
-// More than an instruction can put on the lines
-#define KEPT 4
-#define LINK_MAGIC 0x4B4E494C // "LINK"
+// More than can be put on the lines in the time one takes to rise
+#define KEPT 12
+#define LINK_MAGIC 0x324B4E4C // "LNK2"
 
 struct LinkState {
 	int64_t base;

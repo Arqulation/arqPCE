@@ -86,7 +86,7 @@ static void spoilt(void) {
 		for (unsigned n = 0; n < 1 + i % 8; n++) {
 			r = r * 1103515245 + 12345;
 			// Half of them in the cable's own part
-			state[(r >> 8) % (i & 1 ? 96 : size)] = (uint8_t) (r >> 3);
+			state[(r >> 8) % (i & 1 ? 416 : size)] = (uint8_t) (r >> 3);
 		}
 		if (pceLinkLoad(&cable, state, size)) {
 			pceLinkRunFrame(&cable);
@@ -149,6 +149,38 @@ static void changes(bool states, uint8_t ram[2][0x2000]) {
 	pceUnlink(&cable);
 }
 
+// One raises CLR for as long as reading a controller does, or for longer; the other looks all the time and counts
+static unsigned pulses(unsigned rest) {
+	uint8_t sender[32] = { 0xA2, 0x03, 0xA0, 0x01 }; // LDX, LDY
+	unsigned n = 4;
+	sender[n++] = 0x8E, sender[n++] = 0x00, sender[n++] = 0x10; // STX: up
+	for (unsigned i = 0; i < rest; i++) {
+		sender[n++] = 0xEA; // 2 cycles each
+	}
+	uint8_t const down[] = { 0x8C, 0x00, 0x10, 0x48, 0x68, 0x48, 0x68, 0x48, 0x68 }; // STY, and a rest
+	memcpy(sender + n, down, sizeof down);
+	n += sizeof down;
+	sender[n++] = 0x80, sender[n] = (uint8_t) (4 - (int) n - 1), n++; // BRA
+	static const uint8_t reader[] = {
+		0xA9, 0x02, 0x8D, 0x00, 0x10,
+		0xAD, 0x00, 0x10, 0x29, 0x01, // CLR alone
+		0x18, 0x65, 0x10, 0x85, 0x10, // counted in $2010
+		0x90, 0xF4,       // BCC: until 256
+		0xE6, 0x11, 0x80, 0xF0,       // INC $2011
+	};
+	boot(0, reader, sizeof reader);
+	boot(1, sender, n);
+	pceLink(&cable, p[0], p[1]);
+	// Whatever they were started with
+	pceLinkRunFrame(&cable);
+	unsigned const before = p[0]->s.ram[0x10] | p[0]->s.ram[0x11] << 8;
+	for (unsigned i = 0; i < 5; i++) {
+		pceLinkRunFrame(&cable);
+	}
+	pceUnlink(&cable);
+	return (p[0]->s.ram[0x10] | p[0]->s.ram[0x11] << 8) - before;
+}
+
 int main(void) {
 	p[0] = calloc(1, sizeof *p[0]);
 	p[1] = calloc(1, sizeof *p[1]);
@@ -174,6 +206,8 @@ int main(void) {
 	check("every time it's up it's seen, for as long as it is", runs > 40 && longest - shortest <= 1, 1);
 	changes(true, again);
 	check("states change nothing", memcmp(plain, again, sizeof plain), 0);
+	check("CLR up for 9 cycles, as to read a controller, isn't seen", pulses(2), 0);
+	check("up for 35, it is", pulses(15) > 100, 1);
 	printf(bad ? "%u WRONG\n" : "all right\n", bad);
 	return bad != 0;
 }
