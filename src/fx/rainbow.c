@@ -11,6 +11,7 @@
 
 #include "fx.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #define END 0xFF
@@ -66,11 +67,21 @@ void rainbowPowerOn(struct Rainbow* r) {
 struct Bits {
 	const uint8_t* data;
 	unsigned at, end; // in bytes
-	uint32_t held;
+	uint64_t held;
 	unsigned count;
 };
 
-static uint32_t peek(struct Bits* b, unsigned n) {
+static inline uint32_t peek(struct Bits* b, unsigned n) {
+	if (b->count < n && b->at + 4 <= b->end) {
+		// Four bytes at once, if none is FF: then one of them inverted is 0
+		const uint8_t* const p = b->data + b->at;
+		uint32_t const four = (uint32_t) p[0] << 24 | (uint32_t) p[1] << 16 | (uint32_t) p[2] << 8 | p[3];
+		if (!((~four - 0x01010101u) & four & 0x80808080u)) {
+			b->held = b->held << 32 | four;
+			b->count += 32;
+			b->at += 4;
+		}
+	}
 	while (b->count < n) {
 		// Past the end are zeros. FF in the data is followed by a 00 that isn't part of it.
 		uint8_t const v = b->at < b->end ? b->data[b->at] : 0;
@@ -78,7 +89,7 @@ static uint32_t peek(struct Bits* b, unsigned n) {
 		b->held = b->held << 8 | v;
 		b->count += 8;
 	}
-	return b->held >> (b->count - n) & ((1u << n) - 1);
+	return (uint32_t) (b->held >> (b->count - n)) & ((1u << n) - 1);
 }
 
 // A value of so many bits: those that start with 0 are the negative ones
@@ -161,30 +172,30 @@ static uint8_t byte(int v) {
 	return (uint8_t) (v < 0 ? 0 : v > 255 ? 255 : v);
 }
 
-static void transform(const int32_t* in, unsigned rows, uint8_t* out) {
+// rows has a bit for each row with anything in it, and all is what its numbers add up to without their signs
+static void transform(const int32_t* in, unsigned rows, uint64_t all, uint8_t* out) {
 	if (rows == 0) { // the level alone
 		memset(out, byte((int) (((int64_t) in[0] * 2896 * 2896 + (1 << 25)) >> 26) + 128), 64);
 		return;
 	}
-	uint64_t all = 0;
-	for (unsigned i = 0; i < 64; i++) {
-		all += (uint64_t) (in[i] < 0 ? -(int64_t) in[i] : in[i]);
-	}
 	if (all < 68000) {
 		// The same sums, which stay within 32 bits then: 68,000 * 4017 / 512 * 4017
-		int32_t part[8][8] = { { 0 } };
+		int32_t part[8][8];
 		for (unsigned v = 0; v < 8; v++) {
 			if (!(rows >> v & 1)) {
 				continue;
 			}
+			int32_t sum[8] = { 0 };
 			for (unsigned u = 0; u < 8; u++) {
 				int32_t const by = in[v * 8 + u];
-				for (unsigned x = 0; by && x < 8; x++) {
-					part[v][x] += by * across[u][x];
+				if (by) {
+					for (unsigned x = 0; x < 8; x++) {
+						sum[x] += by * across[u][x];
+					}
 				}
 			}
 			for (unsigned x = 0; x < 8; x++) {
-				part[v][x] >>= 9;
+				part[v][x] = sum[x] >> 9;
 			}
 		}
 		// The waves with an even number are the same from the bottom up, and the odd ones the other way round
@@ -193,21 +204,30 @@ static void transform(const int32_t* in, unsigned rows, uint8_t* out) {
 			for (unsigned x = 0; x < 8; x++) {
 				even[x] = (1 << 16) + (128 << 17);
 			}
-			for (unsigned v = 0; v < 8; v++) {
-				int32_t const by = wave[y][v];
-				int32_t* const sum = v & 1 ? odd : even;
-				for (unsigned x = 0; rows >> v & 1 && x < 8; x++) {
-					sum[x] += part[v][x] * by;
+			for (unsigned v = 0; v < 8; v += 2) {
+				if (rows >> v & 1) {
+					for (unsigned x = 0; x < 8; x++) {
+						even[x] += part[v][x] * wave[y][v];
+					}
+				}
+				if (rows >> v & 2) {
+					for (unsigned x = 0; x < 8; x++) {
+						odd[x] += part[v + 1][x] * wave[y][v + 1];
+					}
 				}
 			}
+			int32_t dots[16];
 			for (unsigned x = 0; x < 8; x++) {
-				int32_t const dot = (even[x] + odd[x]) >> 17;
-				out[y * 8 + x] = (uint8_t) (dot < 0 ? 0 : dot > 255 ? 255 : dot);
+				dots[x] = (even[x] + odd[x]) >> 17;
+				dots[8 + x] = (even[x] - odd[x]) >> 17;
 			}
-			for (unsigned x = 0; x < 8; x++) {
-				int32_t const dot = (even[x] - odd[x]) >> 17;
-				out[(7 - y) * 8 + x] = (uint8_t) (dot < 0 ? 0 : dot > 255 ? 255 : dot);
+			uint8_t bytes[16];
+			for (unsigned x = 0; x < 16; x++) {
+				int32_t const dot = dots[x] < 0 ? 0 : dots[x];
+				bytes[x] = (uint8_t) (dot > 255 ? 255 : dot);
 			}
+			memcpy(out + y * 8, bytes, 8);
+			memcpy(out + (7 - y) * 8, bytes + 8, 8);
 		}
 		return;
 	}
@@ -247,6 +267,7 @@ static bool square(const struct Rainbow* r, struct Bits* b, bool colour, int* le
 	int const first = colour ? table[0] : table[0] * scale;
 	in[0] = *level * (first < 4 ? 4 : first);
 	unsigned rows = 0;
+	uint64_t all = (uint64_t) llabs(in[0]);
 	for (unsigned n = 1; n < 64; n++) { // a full square has no code for its end
 		unsigned const code = r->codes[colour][peek(b, 12)];
 		if (!code) {
@@ -267,10 +288,11 @@ static bool square(const struct Rainbow* r, struct Bits* b, bool colour, int* le
 			int const by = table[at] * scale;
 			in[at] = v * (by < 4 ? 4 : by);
 			rows |= 1u << (at >> 3);
+			all += (uint64_t) llabs(in[at]);
 		}
 	}
 	if (!r->blind) {
-		transform(in, rows ? rows | 1 : 0, out);
+		transform(in, rows ? rows | 1 : 0, all, out);
 	}
 	return true;
 }
@@ -366,15 +388,21 @@ unsigned rainbowStrip(struct Rainbow* r, const uint8_t* p, unsigned size, uint32
 				return end;
 			}
 		}
+		uint32_t colours[16] = { 0 };
 		for (unsigned y = 0; !r->blind && y < 16; y++) {
-			const uint8_t* const left = &s[y >> 3][(y & 7) * 8];
-			const uint8_t* const right = &s[2 + (y >> 3)][(y & 7) * 8];
-			const uint8_t* const u = &s[4][(y >> 1) * 8];
-			const uint8_t* const v = &s[5][(y >> 1) * 8];
+			if (!(y & 1)) { // each is for four dots
+				const uint8_t* const u = &s[4][y * 4];
+				const uint8_t* const v = &s[5][y * 4];
+				for (unsigned x = 0; x < 8; x++) {
+					colours[x * 2] = colours[x * 2 + 1] = (uint32_t) u[x] << 8 | v[x];
+				}
+			}
+			uint8_t light[16];
+			memcpy(light, &s[y >> 3][(y & 7) * 8], 8);
+			memcpy(light + 8, &s[2 + (y >> 3)][(y & 7) * 8], 8);
 			uint32_t* const to = &dots[y * RAINBOW_WIDTH + block * 16];
-			for (unsigned x = 0; x < 8; x++) {
-				to[x] = (uint32_t) (left[x] << 16 | u[x >> 1] << 8 | v[x >> 1]);
-				to[8 + x] = (uint32_t) (right[x] << 16 | u[4 + (x >> 1)] << 8 | v[4 + (x >> 1)]);
+			for (unsigned x = 0; x < 16; x++) {
+				to[x] = (uint32_t) light[x] << 16 | colours[x];
 			}
 		}
 	}

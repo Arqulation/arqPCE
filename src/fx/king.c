@@ -666,17 +666,25 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 		unsigned const dot = mode & 8 ? 3 : 4;
 		bool const first = display(&s->vdc[0], width, dot, one), second = display(&s->vdc[1], width, dot, two);
 		bool const any = first || second;
-		on[LAYER_TILES] = any && mode & 0x100;
-		on[LAYER_SPRITES] = any && mode & 0x200;
+		// The second display is in front: the BIOS puts its cursor and text there, over the first's buttons
+		uint16_t dots[FX_WIDTH], some = 0;
 		for (unsigned x = 0; any && x < width; x++) {
-			// The second display is in front: the BIOS puts its cursor and text there, over the first's buttons
-			uint16_t a = two[x] & 15 ? two[x] : one[x] & 15 ? one[x] : 0;
-			bool const sprite = a & VDC_SPRITE;
-			if (mode & 0x80 && one[x] & two[x] & VDC_SPRITE && one[x] & 15 && two[x] & 15) {
+			uint16_t const a = two[x] & 15 ? two[x] : one[x], shown = a & 15 ? a : 0;
+			dots[x] = shown;
+			some |= shown;
+		}
+		for (unsigned x = 0; some && mode & 0x80 && x < width; x++) {
+			if (one[x] & two[x] & VDC_SPRITE && one[x] & 15 && two[x] & 15) {
 				// 256 colours: the first display has the upper four bits of a dot's number, the second the lower. Where
 				// only one has a sprite it's as ever: a game has some of its people in one display only.
-				a = (uint16_t) (VDC_SPRITE | (one[x] & 15) << 4 | (two[x] & 15));
+				dots[x] = (uint16_t) (VDC_SPRITE | (one[x] & 15) << 4 | (two[x] & 15));
 			}
+		}
+		on[LAYER_TILES] = some && mode & 0x100;
+		on[LAYER_SPRITES] = some && mode & 0x200;
+		for (unsigned x = 0; some && x < width; x++) {
+			uint16_t const a = dots[x];
+			bool const sprite = a & VDC_SPRITE;
 			layer[LAYER_TILES][x] = layer[LAYER_SPRITES][x] = CLEAR;
 			if (a) {
 				uint32_t const c = f->yuv[((a & 255u) + (s->mixer[4] >> (sprite ? 8 : 0) & 255) * 2) & 511];
