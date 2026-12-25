@@ -66,9 +66,32 @@ No description of it was found. This is what the programs of seven cards send, w
 | **How far apart the two are.** Each game waits for the other by counting, so how their frames lie against each other matters. | The second runs nine lines ahead, always | |
 | **How fast its lines rise.** Two games by different makers have nearly the same code for the cable, and with lines that change at once both sometimes fail, depending on the moment one finds the other. They take the other's reading of its controller, which raises CLR for 9 cycles, for an answer, or read everything one bit late. If a line is only seen high at the other end once it has been so for a while, both work from every moment tried, with anything from 10 to 28 cycles. The programs also wait 35 cycles before each look at the cable, and 9 when they read a controller. | 18 cycles, in the middle; a line that goes low is seen at once | An oscilloscope on the cable's lines, or a card that tries shorter and shorter pulses on two joined consoles |
 
-## Not done
+### With a console on each of two devices
 
-- The link cable between two devices with a console each. Together runs both on each device.
+What the programs do: there's no clock. A console puts a bit on SEL with CLR low and holds it for a counted time, and the
+other counts as well and looks in the middle. In a match two of the cards tried say hello, exchange a few bits and answer
+nearly every frame; the third says something only now and then. An answer comes some thousands of cycles after what it
+answers, far sooner than any network brings it, and a console that reads its port a few cycles early or late gets another
+bit. So Link Mode's Separate (`src/farlink.c`) can't pass the lines on as they change.
+
+Each device runs the frame as if the other's lines did what they did in the last one, and then tells what its console put
+on its lines, and what it read, with the cycle of each. Both then know who read something that wasn't there. That console
+goes back to the start of the frame and runs it again. The frame is shown once both read what was there, and is then
+exactly what a cable gives: `farrun` finds the same pictures on both consoles in all of 2400 frames of three cards.
+
+| | Frames of 2400 that need the network one way only | The most ways in one | Bytes a frame, each way |
+| --- | --- | --- | --- |
+| Not linked | 2400 | 1 | 46 |
+| The card that says little | 2383 | 3 | 49 |
+| The two others | 1406 and 1134 | 11 and 12 | 330 |
+
+One way is the least there can be: even consoles that say nothing have to hear that the other didn't.
+
+Between a Raspberry Pi 5 and a Retroid Pocket 5 on the same home network, in RetroArch, over five seconds at a time: the
+first card ran at 50 to 59 frames a second, the two others at 37 to 59. Matches were played on all three. Where the
+network is slower Together is the better choice: both consoles run on each device, and only the buttons cross.
+
+## Not done
 
 - The V810: the manual says a search for a bit leaves its address "1 bit before" the
   one found. Taken as the bit after it in the search's direction, which is what its count of the bits left says.

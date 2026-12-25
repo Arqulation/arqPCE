@@ -22,7 +22,7 @@
 // it reads its controller.
 // How long isn't known: from 10 to 28 cycles two games find each other whenever they meet, and with less or more they
 // sometimes don't.
-#define RISE (3 * 18) // ticks
+#define RISE PCE_LINK_RISE
 
 // What has been high since then: the newest value that isn't after it, and all it had in that time
 static uint8_t linesAt(const struct PceLinkEnd* e, int64_t at) {
@@ -39,6 +39,11 @@ static uint8_t linesAt(const struct PceLinkEnd* e, int64_t at) {
 	return seen & e->before;
 }
 
+uint8_t pceLinkSees(const struct PceLinkEnd* other, const struct PceLinkEnd* own, int64_t at) {
+	uint8_t const lines = linesAt(other, at);
+	return (uint8_t) ((lines >> 1 & 1) | (lines & linesAt(own, at) & 1) << 1);
+}
+
 unsigned pceLinkReads[4]; // for the tests: how often each pair of lines was seen
 
 bool pceLinkRead(struct Pce* p, int32_t now, uint8_t* value) {
@@ -47,14 +52,15 @@ bool pceLinkRead(struct Pce* p, int32_t now, uint8_t* value) {
 	struct PceLinkEnd* const other = &l->end[!side];
 	int64_t const at = l->end[side].base + now;
 	// The one that's being caught up is never ahead of the one that waits for it
-	if (!l->catching) {
+	if (!l->catching && other->console) {
 		l->catching = true;
 		pceRunTo(other->console, at - other->base);
 		l->catching = false;
 	}
-	uint8_t const lines = linesAt(other, at);
-	uint8_t const own = linesAt(&l->end[side], at);
-	*value = (uint8_t) ((lines >> 1 & 1) | (lines & own & 1) << 1);
+	*value = pceLinkSees(other, &l->end[side], at);
+	if (l->far) {
+		pceFarRead(l->far, at, *value);
+	}
 	pceLinkReads[*value]++;
 	return true;
 }

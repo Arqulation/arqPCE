@@ -29,7 +29,7 @@ The one that stopped was the Games Express disc, which has been fixed since.
 | Fader, saves' memory, CD-ROM² interrupts | Done | `cdtest` | With games |
 | Super System Card | Done | 12 free discs that need it | With games |
 | Memory Base 128 | Done | Driven by a program as the notes on it say: waking it, writing, reading back, and a state in the middle of a read (`padtest`). One game saved to it, listed the file, loaded it and deleted it. With it plugged in, the discs that don't look for it run as before | Other games' saves |
-| Link cable of the handheld consoles (PC Engine GT, TurboExpress) | Two consoles on one device | Seven commercial cards with a mode for it, on two consoles each: all find each other and start playing. A state saved and loaded before every frame changes nothing. What each console reads, and when, with cards made up for it (`linktest`). Two of them over netplay between two devices | Against a real cable: how it works is taken from what the games' programs do (docs/OPEN.md). A match played through |
+| Link cable of the handheld consoles (PC Engine GT, TurboExpress) | Two consoles on one device, or one on each of two | Seven commercial cards with a mode for it, on two consoles each: all find each other and start playing. A state saved and loaded before every frame changes nothing. What each console reads, and when, with cards made up for it (`linktest`). Two of them over netplay between two devices with both consoles on each, and three with one on each | Against a real cable: how it works is taken from what the games' programs do (docs/OPEN.md). A match played through |
 | Arcade Card | Done | One free disc that needs it, and `cdtest` | With games |
 | PC-FX | New: processor, both displays, backgrounds, video, sound, drive, pads, mouse, saves' memory, save states | 20 commercial discs, each run ten minutes with buttons pressed at random: none crashed or stopped. The processor passes 1.5 million checks made from its manual. The BIOS starts a program from the backup cartridge, which takes writes only once it's opened. After a restart one game listed the save it had made, and another loaded its own. A state replays exactly (`fxfuzz`), and 1,480 states with bytes changed at random ran without a memory error. On a handheld's slow core (one of the Retroid Pocket Classic 6's), the slowest of 11 discs ran at 95 frames a second; full speed is 60 | Any game played through, how the sound is balanced, the mouse with a game. docs/OPEN.md has what's inferred |
 
@@ -75,7 +75,8 @@ A PC-FX disc is known by itself, and needs that console's BIOS there instead: `p
 - **Input**: Multitap and Mouse Speed. Each player's controller is picked in the frontend: a two-button pad, a
   six-button pad or a mouse.
 - **Link**: Link Mode, the handheld consoles' cable, for the HuCards with a mode for it. Together runs two consoles with
-  the same card, the second on controller 2 or netplay's second player. Only the first console's saves are kept. Screen
+  the same card, the second on controller 2 or netplay's second player. Separate runs one on each of two devices, joined
+  by netplay (docs/OPEN.md says what that costs). Only the first console's saves are kept. Screen
   Layout puts the two side by side or one above the other, or shows one alone.
 - **Media and Saves**: CD-ROM Memory (an Arcade Card, a Super System Card or neither), Memory Base 128, Disc Speed,
   and how discs in archives are read. The Memory Base 128 is a 128 KB save unit that some later discs can use; each
@@ -121,6 +122,7 @@ That makes `arq_pce_libretro.so`. Add `-DARQ_PCE_APP=ON` for the app, `arq_pce`,
     ./build/padtest                                            # the controllers
     ./build/linktest                                           # two consoles on a link cable
     ./build/linkrun --ppm 599:frame.ppm game.pce               # a game on two of them
+    ./build/farrun game.pce                                    # the same as if on two devices, against the cable
     ./build/ssttest <SingleStepTests>/v1                       # the processor
     ./build/coretest build/arq_pce_libretro.so game.pce        # the libretro core and its states
     ./build/statefuzz game.pce                                 # spoilt states

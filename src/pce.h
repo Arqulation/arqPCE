@@ -114,6 +114,7 @@ struct PceLink {
 		uint8_t before;
 	} end[2];
 	bool catching;
+	struct PceFar* far; // the other console is on another device (see farlink.c), and end[]'s console NULL
 };
 
 struct Pce {
@@ -196,6 +197,23 @@ void pceLinkRunFrame(struct PceLink* l);
 size_t pceLinkStateSize(const struct PceLink* l);
 size_t pceLinkSave(const struct PceLink* l, uint8_t* data);
 bool pceLinkLoad(struct PceLink* l, const uint8_t* data, size_t size);
+// A console on a link cable whose other end is on another device (see farlink.c). side: 0 for one of them and 1 for the
+// other. The console was just started, or is at the end of a frame.
+struct PceFar* pceFarNew(struct Pce* p, unsigned side);
+void pceFarFree(struct PceFar* f);
+// Runs a frame, as far as it can be known, with the buttons the console has now. Then come pceFarTake's packets, until
+// pceFarDone
+void pceFarBegin(struct PceFar* f, bool reset);
+// What to send the other device, if there's anything: its size
+size_t pceFarSend(struct PceFar* f, uint8_t* data);
+#define PCE_FAR_PACKET 32768
+// What came from it. False if it can't be understood
+bool pceFarTake(struct PceFar* f, const uint8_t* data, size_t size);
+// Whether the frame is as it stays: the console then has its picture and sound
+bool pceFarDone(struct PceFar* f);
+// How often it was run again
+unsigned pceFarReruns(const struct PceFar* f);
+
 // The sound generator's version: the HuC6280A of later machines doesn't click when a level changes
 void pceSetCentredSound(struct Pce* p, bool centred);
 
@@ -212,6 +230,9 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size);
 void pceRunTo(struct Pce* p, int64_t clock);
 // Then takes its sound and starts its clock again from 0 at the start of the line it's in
 void pceEndRun(struct Pce* p);
+uint8_t pceLinkSees(const struct PceLinkEnd* other, const struct PceLinkEnd* own, int64_t at);
+void pceFarRead(struct PceFar* f, int64_t at, uint8_t value);
+#define PCE_LINK_RISE (3 * 18) // ticks: see link.c
 extern unsigned pceLinkReads[4];
 bool pceLinkRead(struct Pce* p, int32_t now, uint8_t* value);
 void pceLinkWrite(struct Pce* p, int32_t now, uint8_t value);

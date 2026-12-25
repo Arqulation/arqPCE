@@ -151,7 +151,7 @@ static void changes(bool states, uint8_t ram[2][0x2000]) {
 
 // One raises CLR for as long as reading a controller does, or for longer; the other looks all the time and counts
 static unsigned pulses(unsigned rest) {
-	uint8_t sender[32] = { 0xA2, 0x03, 0xA0, 0x01 }; // LDX, LDY
+	uint8_t sender[64] = { 0xA2, 0x03, 0xA0, 0x01 }; // LDX, LDY
 	unsigned n = 4;
 	sender[n++] = 0x8E, sender[n++] = 0x00, sender[n++] = 0x10; // STX: up
 	for (unsigned i = 0; i < rest; i++) {
@@ -181,6 +181,46 @@ static unsigned pulses(unsigned rest) {
 	return (p[0]->s.ram[0x10] | p[0]->s.ram[0x11] << 8) - before;
 }
 
+// The same cards again, each console on a device of its own (farlink.c): both end as they do on a cable. And words from the
+// other device with bytes changed at random: refused, or it waits, but nothing worse.
+static void apart(uint8_t ram[2][0x2000]) {
+	static uint8_t wired[2][0x2000], word[2][PCE_FAR_PACKET];
+	memcpy(wired, ram, sizeof wired);
+	for (unsigned spoil = 0; spoil < 40; spoil++) {
+		for (unsigned i = 0; i < 2; i++) {
+			pceUnload(p[i]);
+			if (!pceLoad(p[i], cards[i], sizeof cards[i], PCE_PC_ENGINE)) {
+				exit(1);
+			}
+		}
+		struct PceFar* const f[2] = { pceFarNew(p[0], 0), pceFarNew(p[1], 1) };
+		bool waits = false;
+		uint32_t r = spoil * 7919;
+		for (unsigned n = 0; n < (spoil ? 4 : 20) && !waits; n++) {
+			pceFarBegin(f[0], false);
+			pceFarBegin(f[1], false);
+			for (unsigned ways = 0; !(pceFarDone(f[0]) & pceFarDone(f[1])) && !waits; ways++) {
+				size_t const size[2] = { pceFarSend(f[0], word[0]), pceFarSend(f[1], word[1]) };
+				waits = (!size[0] && !size[1]) || ways > 50000;
+				for (unsigned i = 0; i < 2; i++) {
+					for (unsigned k = 0; spoil && n == 2 && size[i] && k < spoil; k++) {
+						r = r * 1103515245 + 12345;
+						word[i][(r >> 8) % size[i]] = (uint8_t) (r >> 3);
+					}
+					waits |= size[i] && !pceFarTake(f[!i], word[i], size[i]);
+				}
+			}
+		}
+		if (!spoil) {
+			check("apart, no frame waits for ever", waits, 0);
+			check("apart, the first's memory is as on a cable", memcmp(p[0]->s.ram, wired[0], sizeof wired[0]), 0);
+			check("apart, the second's too", memcmp(p[1]->s.ram, wired[1], sizeof wired[1]), 0);
+		}
+		pceFarFree(f[0]);
+		pceFarFree(f[1]);
+	}
+}
+
 int main(void) {
 	p[0] = calloc(1, sizeof *p[0]);
 	p[1] = calloc(1, sizeof *p[1]);
@@ -206,6 +246,7 @@ int main(void) {
 	check("every time it's up it's seen, for as long as it is", runs > 40 && longest - shortest <= 1, 1);
 	changes(true, again);
 	check("states change nothing", memcmp(plain, again, sizeof plain), 0);
+	apart(plain);
 	check("CLR up for 9 cycles, as to read a controller, isn't seen", pulses(2), 0);
 	check("up for 35, it is", pulses(15) > 100, 1);
 	printf(bad ? "%u WRONG\n" : "all right\n", bad);

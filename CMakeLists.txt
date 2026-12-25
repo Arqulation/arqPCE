@@ -13,6 +13,7 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 set(CORE_SOURCES
 	src/pce.c
 	src/memorybase.c
+	src/farlink.c
 	src/link.c
 	src/cpu.c
 	src/vdc.c
@@ -88,6 +89,8 @@ add_executable(linkrun tests/linkrun.c)
 target_link_libraries(linkrun arq_pce)
 add_executable(linktest tests/linktest.c)
 target_link_libraries(linktest arq_pce)
+add_executable(farrun tests/farrun.c)
+target_link_libraries(farrun arq_pce)
 
 # The controllers, read as programs read them
 add_executable(padtest tests/padtest.c)

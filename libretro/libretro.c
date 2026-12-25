@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "libretro.h"
 #include "discs.h"
+#include "linksession.h"
 #include "options.h"
 #include "pce.h"
 #include "pcfx.h"
@@ -33,6 +34,10 @@ static struct PcfxFrame fxFrame;
 // Link Mode Together: a second console with the same card, controller 2's, and how the two are shown
 static struct Pce* second;
 static struct PceLink cable;
+// Link Mode Separate: the cable to another device's console, while there's one
+static struct PceFar* far;
+static bool separate, farBusy, farFailed, farReset;
+static uint16_t farOther;
 static bool secondStarted; // it has the first's save memory
 enum { SHOW_SIDE, SHOW_STACKED, SHOW_FIRST, SHOW_SECOND, SHOWS };
 static int screens, screensOption;
@@ -89,8 +94,9 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 	{ "arq_pce_link", "Link Mode", NULL,
 		"The link cable of the handheld consoles (PC Engine GT, TurboExpress), for the HuCards with a mode for it. "
 		"Together: two consoles with the same card on this device, the second on controller 2 or netplay's second "
-		"player. Applies when a game next starts.",
-		NULL, "link", { { "together", "Together" }, { "off", "Off" }, { NULL, NULL } }, "off" },
+		"player. Separate: one console on each device, joined by RetroArch's netplay. It needs a quick network, and "
+		"runs slower the slower that is. Applies when a game next starts.",
+		NULL, "link", { { "together", "Together" }, { "separate", "Separate" }, { "off", "Off" }, { NULL, NULL } }, "off" },
 	{ "arq_pce_link_screen", "Screen Layout", NULL,
 		"How the two consoles' pictures are arranged. R2 and L2 change it while playing.",
 		NULL, "link", { { "side by side", "Side by Side" }, { "top and bottom", "Top and Bottom" }, { "player 1", "Player 1 Only" },
@@ -451,6 +457,113 @@ static void unlinkSecond(void) {
 	}
 }
 
+static void say(const char* text);
+
+// Separate: a packet of ours is this byte, and then what farlink.c says
+enum { FAR_PACKET = 5 };
+
+static void farLeave(void) {
+	pceFarFree(far);
+	far = NULL;
+	farReset = false;
+}
+
+// Plugs the cable in or out, as the session has it. Only between frames
+static void farPlug(void) {
+	bool const joined = separate && loaded && arqLinkSessionOnCable();
+	uint16_t const other = joined ? arqLinkSessionCable(arqLinkSessionCable(0) == arqLinkSessionSelf()) : 0;
+	if (far && (!joined || other != farOther)) {
+		farLeave();
+		say("Link cable out");
+	}
+	farFailed &= joined;
+	if (joined && !far && !farFailed) {
+		farOther = other;
+		far = pceFarNew(&pce, arqLinkSessionCable(0) == arqLinkSessionSelf() ? 0 : 1);
+		say("Link cable in");
+	}
+}
+
+static void farCable(void) {
+	if (!farBusy) {
+		farPlug();
+	}
+}
+
+static void farPacket(const uint8_t* packet, size_t size, uint16_t from) {
+	if (size < 2 || packet[0] != FAR_PACKET || !arqLinkSessionPartner(from)) {
+		return;
+	}
+	farCable();
+	if (far && from == farOther && !pceFarTake(far, packet + 1, size - 1)) {
+		farFailed = true;
+	}
+}
+
+static const struct ArqLinkSession farSession = {
+	.protocol = "arqPCE link 1",
+	.players = 1,
+	.cableChanged = farCable,
+	.packet = farPacket,
+};
+
+// Says what there is to say, and whether the frame is done
+static bool farPump(void) {
+	static uint8_t packet[1 + PCE_FAR_PACKET];
+	for (;;) {
+		bool const done = pceFarDone(far);
+		size_t const size = pceFarSend(far, packet + 1);
+		if (!size) {
+			return done || farFailed || !arqLinkSessionPartner(farOther);
+		}
+		packet[0] = FAR_PACKET;
+		arqLinkSessionSend(packet, 1 + size);
+	}
+}
+
+// ARQPCE_LINKSTATS=1: what the network costs, every five seconds
+static void farCount(int64_t from, bool done) {
+	static unsigned frames, stalls, reruns;
+	static int64_t waited, since;
+	static int wanted = -1;
+	wanted = wanted < 0 ? getenv("ARQPCE_LINKSTATS") != NULL : wanted;
+	int64_t const now = arqLinkNow();
+	waited += now - from;
+	frames += done;
+	stalls += !done;
+	if (wanted && frames >= 300) {
+		fprintf(stderr, "link: %.1f fps, %.2f ms a frame here, run again %.2f times a frame, %u stalls\n", frames * 1e9 / (double) (now - since),
+			(double) waited / 1e6 / frames, (pceFarReruns(far) - reruns) / (double) frames, stalls);
+	}
+	if (frames >= 300) {
+		frames = stalls = 0;
+		waited = 0;
+		since = now;
+		reruns = pceFarReruns(far);
+	}
+}
+
+// A frame of the console here, as the other's lines have it. False if the network keeps it waiting: nothing is shown,
+// and the next call goes on with it
+static bool runFar(void) {
+	int64_t const from = arqLinkNow();
+	farBusy = true;
+	pce.unseen = false;
+	pceFarBegin(far, farReset);
+	farReset = false;
+	arqLinkSessionWait(farPump, 40000000);
+	bool const joined = arqLinkSessionPartner(farOther), done = pceFarDone(far);
+	farBusy = false;
+	farCount(from, done);
+	if (farFailed || !joined) {
+		// The console is at the end of a frame all the same, and goes on alone
+		farLeave();
+		say("Link cable out");
+		return true;
+	}
+	return done;
+}
+
 static void changeLayout(void) {
 	static bool held[2][2];
 	for (unsigned port = 0; port < 2; port++) {
@@ -530,7 +643,9 @@ static void runTogether(void) {
 }
 
 void retro_reset(void) {
-	if (loaded && isFx) {
+	if (loaded && far) {
+		farReset = true;
+	} else if (loaded && isFx) {
 		pcfxReset();
 	} else if (loaded) {
 		pceReset(&pce);
@@ -539,6 +654,18 @@ void retro_reset(void) {
 			pceLink(&cable, &pce, second);
 		}
 	}
+}
+
+// NULL: the last picture again. A frontend that keeps it goes by the size it's told now, so that has to be that one's
+static void show(const uint32_t* picture, unsigned w, unsigned h, size_t dots) {
+	static unsigned width = 256, height = 240;
+	static size_t pitch = 256;
+	if (picture) {
+		width = w;
+		height = h;
+		pitch = dots;
+	}
+	video_cb(picture, width, height, pitch * sizeof(uint32_t));
 }
 
 // Whether the frontend shows nothing of this frame, as with those that run-ahead goes through first
@@ -567,7 +694,7 @@ void retro_run(void) {
 		if (fxFrame.soundFrames) {
 			audio_batch_cb(fxFrame.sound, fxFrame.soundFrames);
 		}
-		video_cb(hidden ? NULL : fxFrame.picture, fxFrame.width, fxFrame.height, fxFrame.pitch * sizeof(uint32_t));
+		show(hidden ? NULL : fxFrame.picture, fxFrame.width, fxFrame.height, fxFrame.pitch);
 		return;
 	}
 	if (second) {
@@ -578,7 +705,14 @@ void retro_run(void) {
 	unsigned const width = pce.width, height = pce.height;
 	double const aspect = pce.aspect;
 	pce.unseen = unseen();
-	pceRunFrame(&pce);
+	if (far) {
+		if (!runFar()) {
+			show(NULL, 0, 0, 0);
+			return;
+		}
+	} else {
+		pceRunFrame(&pce);
+	}
 	if (pce.width != width || pce.height != height || pce.aspect != aspect) {
 		struct retro_game_geometry g = geometryNow();
 		environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &g);
@@ -586,7 +720,7 @@ void retro_run(void) {
 	if (pce.soundFrames) {
 		audio_batch_cb(pce.sound, pce.soundFrames);
 	}
-	video_cb(pce.unseen ? NULL : pce.picture, pce.width, pce.height, pce.pitch * sizeof(uint32_t));
+	show(pce.unseen ? NULL : pce.picture, pce.width, pce.height, pce.pitch);
 }
 
 // --- Loading ---
@@ -763,6 +897,14 @@ bool retro_load_game(const struct retro_game_info* game) {
 	if (!isFx && !pce.cd && pce.model != PCE_SUPERGRAFX && optionIs(environ_cb, "arq_pce_link", "together") && !linkSecond()) {
 		say("arqPCE: there's no memory for a second console");
 	}
+	separate = !isFx && !pce.cd && pce.model != PCE_SUPERGRAFX && optionIs(environ_cb, "arq_pce_link", "separate");
+	arqLinkSessionOffer(environ_cb, separate ? &farSession : NULL);
+	// (only the same card's consoles are joined)
+	uint32_t card = 0;
+	for (size_t i = 0; separate && i < (size_t) pce.romBanks * 0x2000; i++) {
+		card = card * 31 + pce.rom[i];
+	}
+	arqLinkSessionSetKind(separate ? (uint8_t) (1 + card % 255) : 0);
 	readOptions();
 	showOptions();
 	describeButtons();
@@ -779,6 +921,9 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info* info, 
 
 void retro_unload_game(void) {
 	if (loaded) {
+		farLeave();
+		separate = false;
+		arqLinkSessionSetKind(0);
 		if (isFx) {
 			pcfxUnload();
 		} else {
@@ -814,6 +959,9 @@ bool retro_serialize(void* data, size_t size) {
 }
 
 bool retro_unserialize(const void* data, size_t size) {
+	if (far) {
+		return false; // the other console wouldn't go back with this one
+	}
 	if (loaded && second) {
 		bool const ok = pceLinkLoad(&cable, data, size);
 		secondStarted |= ok; // its save memory is the state's
