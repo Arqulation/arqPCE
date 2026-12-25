@@ -291,11 +291,11 @@ static uint32_t slowRead(struct Fx* f, uint32_t a, unsigned size) {
 	if (a >> 27 == 0x1C) {
 		return a & 1 ? 0 : s->saves[a >> 1 & (FX_BACKUP - 1)];
 	}
-	if (a >> 24 == 0xE8) {
+	if (a >> 25 == 0x74) {
 		return a & 1 ? 0 : s->saves[FX_BACKUP + (a >> 1 & (FX_CARD - 1))];
 	}
-	if (a >> 24 == 0xEA) {
-		return 1; // the battery is good
+	if (a >> 25 == 0x75) {
+		return 0xFF; // the cartridge's battery: bit 0 is 0 when it's low
 	}
 	unknown(f, a, 0, false);
 	return 0;
@@ -311,7 +311,7 @@ static void slowWrite(struct Fx* f, uint32_t a, uint32_t v, unsigned size) {
 		if (!(a & 1) && s->backupOpen & 1) {
 			s->saves[a >> 1 & (FX_BACKUP - 1)] = (uint8_t) v;
 		}
-	} else if (a >> 24 == 0xE8) {
+	} else if (a >> 25 == 0x74) {
 		if (!(a & 1) && s->backupOpen & 2) {
 			s->saves[FX_BACKUP + (a >> 1 & (FX_CARD - 1))] = (uint8_t) v;
 		}

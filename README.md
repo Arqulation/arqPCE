@@ -31,7 +31,7 @@ The one that stopped was the Games Express disc, which has been fixed since.
 | Memory Base 128 | Done | Driven by a program as the notes on it say: waking it, writing, reading back, and a state in the middle of a read (`padtest`). One game saved to it, listed the file, loaded it and deleted it. With it plugged in, the discs that don't look for it run as before | Other games' saves |
 | Link cable of the handheld consoles (PC Engine GT, TurboExpress) | Two consoles on one device | Seven commercial cards with a mode for it, on two consoles each: all find each other and start playing. A state saved and loaded before every frame changes nothing. What each console reads, and when, with cards made up for it (`linktest`) | Against a real cable: how it works is taken from what the games' programs do (docs/OPEN.md). A match played through. Netplay itself |
 | Arcade Card | Done | One free disc that needs it, and `cdtest` | With games |
-| PC-FX | New: processor, both displays, backgrounds, video, sound, drive, pads, mouse, saves' memory, save states | 20 commercial discs, each run ten minutes with buttons pressed at random: none crashed or stopped. The processor passes 1.5 million checks made from its manual. A state replays exactly (`fxfuzz`), and 1,480 states with bytes changed at random ran without a memory error. On a handheld's slow core (one of the Retroid Pocket Classic 6's), the slowest of 11 discs ran at 95 frames a second; full speed is 60 | Any game played through, how the sound is balanced, the mouse with a game. docs/OPEN.md has what's inferred |
+| PC-FX | New: processor, both displays, backgrounds, video, sound, drive, pads, mouse, saves' memory, save states | 20 commercial discs, each run ten minutes with buttons pressed at random: none crashed or stopped. The processor passes 1.5 million checks made from its manual. The BIOS starts a program from the backup cartridge, which takes writes only once it's opened. A state replays exactly (`fxfuzz`), and 1,480 states with bytes changed at random ran without a memory error. On a handheld's slow core (one of the Retroid Pocket Classic 6's), the slowest of 11 discs ran at 95 frames a second; full speed is 60 | Any game played through, how the sound is balanced, the mouse with a game. docs/OPEN.md has what's inferred |
 
 No game has been played through yet. On a Raspberry Pi 5 and a Retroid Pocket 5, 60 of those cards gave the same
 picture and sound in every frame as on x86-64. The 32-bit ARM build has only run under QEMU, where it gives the same
@@ -80,6 +80,7 @@ A PC-FX disc is known by itself, and needs that console's BIOS there instead: `p
 - **Media and Saves**: CD-ROM Memory (an Arcade Card, a Super System Card or neither), Memory Base 128, Disc Speed,
   and how discs in archives are read. The Memory Base 128 is a 128 KB save unit that some later discs can use; each
   game's is kept in its `.rtc` file, and the console's own saves in `.srm`.
+  A PC-FX has its 128 KB backup cartridge plugged in, already formatted; its saves are in the `.srm` after the console's own.
 
 With a PC-FX disc only the volumes, Mouse Speed, Disc Speed and Archives apply, so the others aren't listed.
 

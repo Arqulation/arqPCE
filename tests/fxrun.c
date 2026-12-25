@@ -102,6 +102,12 @@ int main(int argc, char** argv) {
 	}
 	fx.fault = fault;
 	// FXVOLUME=music,voices: percent, to hear one without the other
+	// FXSAVES: a file for the save memories, the console's 32 KiB and then the cartridge's 128
+	FILE* const saves = getenv("FXSAVES") ? fopen(getenv("FXSAVES"), "rb") : NULL;
+	if (saves) {
+		printf("%zu bytes of saves\n", fread(fx.s.saves, 1, sizeof fx.s.saves, saves));
+		fclose(saves);
+	}
 	if (getenv("FXVOLUME")) {
 		sscanf(getenv("FXVOLUME"), "%d,%d", &fx.cd.musicVolume, &fx.cd.voiceVolume);
 	}
@@ -293,6 +299,11 @@ int main(int argc, char** argv) {
 	if (kram) {
 		fwrite(fx.s.kram, 1, sizeof fx.s.kram, kram);
 		fclose(kram);
+	}
+	FILE* const kept = fopen("saves.bin", "wb");
+	if (kept) {
+		fwrite(fx.s.saves, 1, sizeof fx.s.saves, kept);
+		fclose(kept);
 	}
 	FILE* const ram = fopen("ram.bin", "wb");
 	if (ram) {
