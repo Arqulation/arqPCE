@@ -86,6 +86,9 @@ No description of it was found. This is what the programs of seven cards send, w
   same picture as both, and would show everyone twice. Around a turned one it would change nothing in any game run.
 - The mixer's register 14: each layer's mix counts whether or not bit 14 is set. A document has that bit turn all of it
   on. But the BIOS and seven games set mixes without it, and their maps, menus and boxes are only right with them.
+- The PC-FX's raster counter: that line 0 is where the vertical sync starts is inferred. The usual 240-line picture then
+  ends on line 262, and the BIOS's file maintenance, whose 256 lines the sync cuts short, only shows its windows if the
+  vertical blank comes on lines 262 to 21.
 - The PC-FX's 256-colour mode: a document has bit 6 of the mixer's register 0 give it to the HuC6270s' backgrounds and bit
   7 to their sprites. Bit 7 does. With bit 6 set two games' backgrounds are right in 16 colours and wrong in 256, one of
   them with the second display's off, so it does nothing here.

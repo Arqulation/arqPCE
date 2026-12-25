@@ -134,6 +134,13 @@ int main(int argc, char** argv) {
 			second = frame % 20 == 10 ? pressed : second;
 			fx.buttons[1] = (frame + 10) % 20 < 6 ? second : second & 0xF00;
 		}
+		// FXKEYS=frame:buttons:frames,...: those held (hexadecimal) from then on for so long
+		for (const char* k = getenv("FXKEYS"); k && *k; k = strchr(k, ',') ? strchr(k, ',') + 1 : NULL) {
+			unsigned from, held, length;
+			if (sscanf(k, "%u:%x:%u", &from, &held, &length) == 3 && frame >= from && frame < from + length) {
+				fx.buttons[0] |= held;
+			}
+		}
 		// FXSWAP=frame,disc: the tray opened then, and that disc in it two seconds later
 		static unsigned swapAt;
 		static char swapTo[1024];

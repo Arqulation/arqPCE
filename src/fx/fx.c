@@ -404,10 +404,9 @@ static inline void again(struct Fx* f, struct V810* c, uint32_t from) {
 
 static void startLine(struct Fx* f) {
 	struct FxState* const s = &f->s;
-	unsigned const lines = s->longFrame ? 263 : 262;
 	uint8_t const dot = s->mixer[0] & 8 ? 3 : 4;
 	for (unsigned n = 0; n < 2; n++) {
-		vdcLine(&s->vdc[n], s->lineAt, dot, s->line == lines - 3u);
+		vdcLine(&s->vdc[n], s->lineAt, dot, s->line == 0); // the raster is counted from the vertical sync
 	}
 	fxKingLine(f, s->line);
 }
