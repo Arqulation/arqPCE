@@ -4,7 +4,7 @@
 
 // The PC-FX's save states: the machine, the drive, and the video that's between King's memory and the screen
 
-#include "fx.h"
+#include "jit.h"
 #include "../pce.h"
 
 #include <string.h>
@@ -150,5 +150,6 @@ bool fxLoadState(struct Fx* f, const uint8_t* data, size_t size) {
 	memcpy(f->video, v.dots, sizeof v.dots);
 	loaded(f);
 	f->stale = f->loop.changed = true;
+	jitStateLoaded(f);
 	return true;
 }

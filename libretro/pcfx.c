@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "pcfx.h"
 
-#include "fx/fx.h"
+#include "fx/jit.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -26,16 +26,20 @@ bool pcfxIs(const struct PceDisc* disc) {
 
 bool pcfxLoad(const uint8_t* bios, size_t size, const struct PceDisc* disc) {
 	pcfxUnload();
-	fx = malloc(sizeof *fx);
+	fx = calloc(1, sizeof *fx);
 	if (!fx || !fxLoad(fx, bios, size)) {
 		pcfxUnload();
 		return false;
 	}
 	fxInsert(fx, disc);
+	jitInit(fx);
 	return true;
 }
 
 void pcfxUnload(void) {
+	if (fx) {
+		jitFree(fx);
+	}
 	free(fx);
 	fx = NULL;
 }

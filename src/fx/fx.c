@@ -4,7 +4,7 @@
 
 // The PC-FX: its bus, and what happens when
 
-#include "fx.h"
+#include "jit.h"
 
 #include <string.h>
 
@@ -320,6 +320,17 @@ static void slowWrite(struct Fx* f, uint32_t a, uint32_t v, unsigned size) {
 	}
 }
 
+// The recompiler, of a store over what may be program
+static inline void told(struct Fx* f, uint32_t a, unsigned size) {
+#if FX_JIT
+	if (f->jit && jitMap(f)[a >> JIT_PAGE]) {
+		jitWritten(f, a, size);
+	}
+#else
+	(void) f, (void) a, (void) size;
+#endif
+}
+
 #define ACCESS(bits, type) \
 	static inline uint32_t ld##bits(struct Fx* f, uint32_t a) { \
 		type v; \
@@ -338,6 +349,7 @@ static void slowWrite(struct Fx* f, uint32_t a, uint32_t v, unsigned size) {
 		f->loop.changed = true; \
 		if (__builtin_expect(a < FX_RAM, 1)) { \
 			memcpy(f->s.ram + a, &v, sizeof v); \
+			told(f, a, sizeof v); \
 		} else { \
 			slowWrite(f, a, v, sizeof v); \
 		} \
@@ -381,7 +393,7 @@ static inline void again(struct Fx* f, struct V810* c, uint32_t from) {
 	if (l->limit == f->limit && l->psw == c->psw && l->loaded == c->loaded && l->stored == c->stored && !memcmp(l->r, c->r, sizeof l->r)) {
 		if (++l->times >= 2) {
 			int32_t const round = c->clock - l->clock, due = f->limit < f->cd.s.partAt ? f->limit : f->cd.s.partAt;
-			if (round > 0 && due - c->clock > round && !(c->psw & V810_AE)) {
+			if (round > 0 && due - c->clock > round) { // (nor is a trap in it, or it had gone off)
 				c->clock += (due - c->clock - 1) / round * round;
 			}
 			l->times = 2;
@@ -399,6 +411,44 @@ static inline void again(struct Fx* f, struct V810* c, uint32_t from) {
 }
 
 #include "../cpu/v810.inc"
+
+// --- For compiled code ---
+
+#if FX_JIT
+uint32_t fxJitLoad(struct Fx* f, unsigned kind, uint32_t a) {
+	switch (kind) {
+	case ACC_S8: return (uint32_t) (int32_t) (int8_t) ld8(f, a);
+	case ACC_S16: return (uint32_t) (int32_t) (int16_t) ld16(f, a & ~1u);
+	case ACC_32: return ld32(f, a & ~3u);
+	case ACC_IN8: return portRead(f, a, false) & 0xFF;
+	case ACC_IN16: return portRead(f, a & ~1u, false) & 0xFFFF;
+	default: return portRead(f, a & ~3u, true);
+	}
+}
+
+void fxJitStore(struct Fx* f, unsigned kind, uint32_t a, uint32_t v) {
+	switch (kind) {
+	case ACC_8: st8(f, a, v); break;
+	case ACC_16: st16(f, a & ~1u, v); break;
+	case ACC_32: st32(f, a & ~3u, v); break;
+	case ACC_IN8: portWrite(f, a, v & 0xFF, false); break;
+	case ACC_IN16: portWrite(f, a & ~1u, v & 0xFFFF, false); break;
+	default: portWrite(f, a & ~3u, v, true); break;
+	}
+}
+
+void fxJitStep(struct Fx* f) {
+	fxCpuStep(f, &f->s.cpu);
+}
+
+void fxJitAgain(struct Fx* f, uint32_t from) {
+	again(f, &f->s.cpu, from);
+}
+
+bool fxJitWanted(const struct Fx* f) {
+	return fxCpuWanted(&f->s.cpu);
+}
+#endif
 
 // --- Time ---
 
@@ -476,8 +526,18 @@ void fxRunFrame(struct Fx* f) {
 	setLimit(f);
 	while (!s->frameDone) {
 		while (s->cpu.clock < f->limit) {
+#if FX_JIT
+			if (f->jit) {
+				if (jitRun(f)) {
+					continue;
+				}
+				uint32_t const from = s->cpu.pc;
+				fxCpuStep(f, &s->cpu);
+				jitStepped(f, from);
+			} else
+#endif
 			fxCpuStep(f, &s->cpu);
-			if (s->cpu.halted && s->cpu.level < 0 && s->cpu.clock < f->limit) {
+			if (s->cpu.halted && !fxCpuWanted(&s->cpu) && s->cpu.clock < f->limit) { // nothing until something is due
 				s->cpu.clock = f->limit;
 			}
 		}

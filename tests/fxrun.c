@@ -6,11 +6,12 @@
 // presses the buttons (hexadecimal) for a moment every 100 frames once its menu is there, and
 // writes a picture (fNNNN.ppm) every so many frames.
 
-#include "fx/fx.h"
+#include "fx/jit.h"
 #include "image.h"
 
 #include <math.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -89,6 +90,7 @@ int main(int argc, char** argv) {
 		fprintf(stderr, "fxrun <bios> [frames] [every]\n");
 		return 1;
 	}
+	jitInit(&fx);
 	fx.unknown = unknown;
 	fx.cd.log = command;
 	if (argc > 4) {
@@ -163,6 +165,17 @@ int main(int argc, char** argv) {
 		// With FXUNSEEN=n only every nth frame is seen, and the state after each must be as it would be
 		fx.unseen = getenv("FXUNSEEN") && frame % (unsigned) atoi(getenv("FXUNSEEN"));
 		fxRunFrame(&fx);
+		// With FXEACH, what the processor and its memory are after each frame, to find where two runs part
+		if (getenv("FXEACH")) {
+			uint64_t const all = hash;
+			hash = 0xCBF29CE484222325;
+			add(&fx.s.cpu, offsetof(struct V810, loaded));
+			uint64_t const cpu = hash;
+			add(fx.s.cpu.tag, sizeof fx.s.cpu.tag);
+			add(fx.s.ram, sizeof fx.s.ram);
+			printf("each %u %016llX %016llX pc %08X clock %d\n", frame, (unsigned long long) cpu, (unsigned long long) hash, fx.s.cpu.pc, fx.s.cpu.clock);
+			hash = all;
+		}
 		if (getenv("FXSTATES")) {
 			static uint8_t* whole;
 			whole = whole ? whole : malloc(fxStateSize());
@@ -342,6 +355,7 @@ int main(int argc, char** argv) {
 	}
 	printf("clipped %lu of %lu samples, average level %.0f\n", clipped, samples, sqrt(power / (samples ? samples : 1)));
 	printf("hash %016llX\n", (unsigned long long) hash);
+	jitFree(&fx);
 	if (fx.s.cpu.dead) {
 		printf("frame %u: the processor stopped at %08X, %08X\n", frame, fx.s.cpu.pc, fx.s.cpu.ecr);
 	}

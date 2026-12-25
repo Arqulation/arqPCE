@@ -166,6 +166,7 @@ struct Fx {
 		uint8_t stored;
 		int32_t clock, limit;
 	} loop;
+	struct Jit* jit; // the recompiler, if there is one: fx/jit.h
 	// Told of each access to a port nothing answers, for the tests
 	void (*fault)(struct Fx* f, uint32_t code, uint32_t at); // and of each exception and TRAP
 	void (*unknown)(struct Fx* f, uint32_t port, uint32_t value, bool write);
