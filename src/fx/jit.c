@@ -75,14 +75,15 @@ static void decode(const struct Fx* f, uint32_t pc, struct Inst* in) {
 }
 
 uint32_t jitKey(const struct Fx* f, uint32_t pc, bool loaded, unsigned stored) {
+	unsigned const off = f->s.cpu.chcw & 2 ? 0 : VARIANT_UNCACHED;
 	uint8_t const* const p = loaded || stored ? source(f, pc) : NULL;
 	if (!p) {
-		return pc;
+		return keyOf(pc, off);
 	}
 	unsigned const code = p[1] >> 2;
 	bool const load = code == 0x30 || code == 0x31 || code == 0x33;
 	bool const store = code == 0x34 || code == 0x35 || code == 0x37 || code == 0x3C || code == 0x3D || code == 0x3F;
-	return keyOf(pc, load && loaded ? 1 : store && stored ? stored + 1 : 0);
+	return keyOf(pc, off | (load && loaded ? 1 : store && stored ? stored + 1 : 0));
 }
 
 // --- Blocks ---
@@ -309,7 +310,8 @@ static bool among(const uint32_t* list, uint32_t pc) {
 static struct Block* compile(struct Jit* j, uint32_t key, bool careful) {
 	struct Fx* const f = j->f;
 	uint32_t const pc = pcOf(key);
-	unsigned const variant = (key ^ pc) >> 28;
+	unsigned const variant = (key ^ pc) >> 28 & 7;
+	bool const uncached = (key ^ pc) >> 28 & VARIANT_UNCACHED;
 	// The same code as before, come back
 	for (struct Block* b = *hashOf(j, key); b && !careful; b = b->hashNext) {
 		if (b->key == key && !b->valid && !b->careful && !memcmp(b->bytes, source(f, pc), b->end - pc) && b->idle == among(j->idle, b->backAt) &&
@@ -355,10 +357,10 @@ static struct Block* compile(struct Jit* j, uint32_t key, bool careful) {
 		i->stored = (uint8_t) stored;
 		before[count++] = (uint16_t) worst;
 		for (uint32_t w = at >> 2; w <= (at + i->len - 1) >> 2; w++) {
-			worst += w != words ? 3 : 0;
+			worst += w != words && !uncached ? 3 : 0;
 			words = w;
 		}
-		worst += i->cost;
+		worst += i->cost + (uncached ? i->len / 2 : 0);
 		at += i->len;
 		links += i->kind == K_BCOND;
 		if (i->kind == K_JR || i->kind == K_JAL || i->kind == K_JMP || (i->kind == K_BCOND && (i->imm <= i->pc || i->cond == 5))) {
@@ -381,6 +383,7 @@ static struct Block* compile(struct Jit* j, uint32_t key, bool careful) {
 	b->before = (variant == 1) | (variant > 1 ? variant - 1 : 0) << 8;
 	b->end = at;
 	b->careful = careful;
+	b->uncached = uncached;
 	b->backTo = 1;
 	const struct Inst* const last = &in[count - 1];
 	if (ended && last->kind == K_BCOND && last->imm <= last->pc) {
@@ -606,8 +609,8 @@ bool jitRun(struct Fx* f) {
 	if (c->adtre != j->trap) {
 		moveTrap(j, c->adtre);
 	}
-	if (c->halted || c->dead || !(c->chcw & 2) || (c->psw & V810_AE && pc == c->adtre) || (pc >= FX_RAM && pc < 0xFFF00000) || fxJitWanted(f)) {
-		j->refused[c->halted ? 0 : !(c->chcw & 2) ? 1 : c->psw & V810_AE ? 6 : pc >= FX_RAM && pc < 0xFFF00000 ? 7 : 2]++;
+	if (c->halted || c->dead || (c->psw & V810_AE && pc == c->adtre) || (pc >= FX_RAM && pc < 0xFFF00000) || fxJitWanted(f)) {
+		j->refused[c->halted ? 0 : c->psw & V810_AE ? 6 : pc >= FX_RAM && pc < 0xFFF00000 ? 7 : 2]++;
 		return false;
 	}
 	uint32_t const key = jitKey(f, pc, c->loaded, c->stored);

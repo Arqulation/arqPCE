@@ -63,7 +63,8 @@ come next.
    Its recompiler (`src/fx/jit*.c`) is laid out like arqGBA's. A block counts its own clocks, and is entered only if
    nothing can be due before its end; once something has been, three times, it gets a careful copy that looks before
    each instruction. The exact processor runs new code, what follows a trap or an exception, and what's left of a block
-   when something is due in it. `jittest` runs random programs both ways and compares the whole state every frame.
+   when something is due in it. One backend (`jit-a64.c`) makes AArch64 code, 32-bit ARM's through `jit-a32.h`, and
+   x86-64's through Arqulators' `x64a64.h`. `jittest` runs random programs both ways and compares the whole state every frame.
 
 ## What's shared
 

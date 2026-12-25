@@ -11,9 +11,10 @@
 // stretch up to an event until a block has earned its careful copy, runs on the exact processor (cpu/v810.inc). A
 // machine ends up the same with it or without.
 //
-// ARQPCE_JIT=0 turns it off; ARQPCE_JITSTATS=1 tells what it did.
+// ARQPCE_JIT=0 turns it off; ARQPCE_JITSTATS=1 tells what it did; ARQPCE_JITDUMP=folder writes each block's code there.
 
-#if (defined(__aarch64__) || defined(__x86_64__)) && !defined(_WIN32) && !defined(__APPLE__)
+#if (defined(__aarch64__) || defined(__x86_64__) || (defined(__ARMEL__) && defined(__linux__) && __ARM_ARCH >= 7)) && \
+	!defined(_WIN32) && !defined(__APPLE__)
 #define FX_JIT 1
 #else
 #define FX_JIT 0

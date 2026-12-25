@@ -34,8 +34,8 @@ The one that stopped was the Games Express disc, which has been fixed since.
 | PC-FX | New: processor, both displays, backgrounds, video, sound, drive, pads, mouse, saves' memory, save states | 20 commercial discs, each run ten minutes with buttons pressed at random: none crashed or stopped. The processor passes 1.5 million checks made from its manual. The BIOS starts a program from the backup cartridge, which takes writes only once it's opened. A state replays exactly (`fxfuzz`), and 1,480 states with bytes changed at random ran without a memory error. On a handheld's slow core (one of the Retroid Pocket Classic 6's), the slowest of 11 discs ran at 95 frames a second; full speed is 60 | Any game played through, how the sound is balanced, the mouse with a game. docs/OPEN.md has what's inferred |
 
 No game has been played through yet. On a Raspberry Pi 5 and a Retroid Pocket 5, 60 of those cards gave the same
-picture and sound in every frame as on x86-64. The 32-bit ARM build has only run under QEMU, where it gives the same
-for every free program tried.
+picture and sound in every frame as on x86-64. The 32-bit ARM build gives the same for every free program tried, under
+QEMU, and on a Raspberry Pi 5 it runs the 20 PC-FX discs the same with its recompiler as without.
 
 ## Legal
 
@@ -84,8 +84,9 @@ A PC-FX disc is known by itself, and needs that console's BIOS there instead: `p
 
 With a PC-FX disc only the volumes, Mouse Speed, Disc Speed and Archives apply, so the others aren't listed.
 
-On 64-bit ARM and x86-64 a PC-FX game's program is recompiled, which changes its speed and nothing else: a state is
-the same to the byte. `ARQPCE_JIT=0` in the environment turns that off. Other processors run it an instruction at a time.
+On 64-bit ARM, 32-bit ARM (ARMv7) and x86-64 a PC-FX game's program is recompiled, which changes its
+speed and nothing else: a state is the same to the byte. `ARQPCE_JIT=0` in the environment turns that off. Other
+processors run it an instruction at a time.
 
 ## Controls
 

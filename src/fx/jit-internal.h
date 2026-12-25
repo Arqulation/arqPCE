@@ -13,7 +13,7 @@ enum {
 	MAX_INSTS = 48,
 	MAX_WORST = 160, // clocks that a block may take at most, so that events don't fall inside so often
 	LOOKUP_BITS = 16,
-	CODE_SIZE = 32 << 20,
+	CODE_SIZE = sizeof(void*) == 8 ? 32 << 20 : 16 << 20, // (32-bit ARM's branches reach 32 MiB)
 	STRETCH = 1 << 20, // of which the first three eighths are blocks' bodies, and the rest their cold code
 	STRETCHES = CODE_SIZE / STRETCH - 1, // (the stubs come before them)
 	SMALL_STRETCH = 88 << 10, // these are to test by
@@ -56,7 +56,7 @@ struct Link {
 struct Block {
 	uint32_t key, pc, end;
 	uint32_t before;        // loaded and stored << 8, as they have to be on coming in
-	bool valid, careful, idle;
+	bool valid, careful, idle, uncached;
 	uint8_t fires;
 	uint32_t backTo, backAt; // the branch back it ends in, if any (backTo is odd if not)
 	uint32_t hits, hitFrame;
@@ -76,6 +76,9 @@ struct Block {
 struct Lookup {
 	uint32_t pc, pad;
 	void* code;
+#if UINTPTR_MAX == UINT32_MAX
+	uint32_t more; // compiled code takes it to be 16 bytes
+#endif
 };
 
 // Compiled code reaches these from the map's start, by small negative offsets
@@ -133,8 +136,11 @@ struct Jit {
 
 #define HEAD(field) ((int) offsetof(struct Head, field) - (int) offsetof(struct Jit, map))
 
-// A block is known by its address, and by whether loads or stores went right before it if it starts with another, which
-// then takes another time: that's in the top four bits, by which neither the RAM's nor the BIOS's addresses differ
+// A block is known by its address, by whether the instruction cache is off, and by whether loads or stores went right
+// before it if it starts with another, which then takes another time: that's in the top four bits, by which neither the
+// RAM's nor the BIOS's addresses differ
+enum { VARIANT_UNCACHED = 8 };
+
 static inline uint32_t keyOf(uint32_t pc, unsigned variant) {
 	return pc ^ variant << 28;
 }

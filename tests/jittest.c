@@ -216,7 +216,7 @@ int main(int argc, char** argv) {
 			c->r[4] = CODE;
 			c->r[5] = 0x80000000;
 			c->pc = target();
-			c->chcw = 2;
+			c->chcw = n % 11 < 4 ? 0 : 2;
 			c->psw = interrupts ? 0 : V810_ID;
 			if (n % 7 < 3) { // the address trap: often where nothing is, as games have it
 				c->psw |= V810_AE;

@@ -2,13 +2,14 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
-// The recompiler's backend for AArch64, and through Arqulators' x64a64.h for x86-64 as well, where it's there to be
-// checked against the exact processor.
+// The recompiler's backend for AArch64, for 32-bit ARM through jit-a32.h, and through Arqulators' x64a64.h for x86-64 as
+// well, where it's there to be checked against the exact processor.
 
 #include "jit-internal.h"
 
 #if FX_JIT
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -19,10 +20,27 @@
 #include "../../arqulators/emit/x64a64.h"
 enum { F_N = 7, F_Z = 6, F_C = 0, F_V = 11 };
 #else
+#ifdef __arm__
+#include "jit-a32.h"
+#else
 #include "../../arqulators/emit/a64emit.h"
+#endif
 enum { F_N = 31, F_Z = 30, F_C = 29, F_V = 28 };
 #endif
 
+#ifdef __arm__
+enum {
+	W0, W1, W2, W3,
+	RFLAGS = 8,
+	RROOM = 9,
+	RRAM = 10,
+	RCPU = 11,
+	RTAG = 14, // so it's lost in calls
+};
+#define RMAP R12 // (only to name it)
+
+static const uint8_t host[32] = { [6] = 4, [7] = 5, [10] = 6, [29] = 7 };
+#else
 enum {
 	W0, W1, W2, W3,
 	RCALL = 16,
@@ -39,6 +57,7 @@ static const uint8_t host[32] = {
 	[1] = 4, [3] = 19, [6] = 5, [7] = 6, [8] = 7, [9] = 8, [10] = 9, [11] = 10, [12] = 11, [13] = 12, [14] = 13, [15] = 14, [16] = 15,
 	[17] = 20, [18] = 21, [19] = 22, [29] = 23, [31] = 24,
 };
+#endif
 
 enum { REGS = offsetof(struct V810, r), TAGS = offsetof(struct V810, tag), CLOCK = offsetof(struct V810, clock) };
 
@@ -46,6 +65,7 @@ static uint8_t* stubExit;     // w0 the address, w1 what the last instruction wa
 static uint8_t* stubExitLink; // and w2 the link's number
 static uint8_t* stubLeft;     // everything is in place
 static uint8_t* stubDispatch; // w0 the address
+static uint8_t* stubDispatchUncached;
 static uint8_t* stubMiss;     // w0 a word's address, w1 which of its line's words
 static uint8_t* stubLoad;     // w0 the address, w1 the kind, w2 the info
 static uint8_t* stubStore;    // w0 the address, w1 the value, w2 the info, w3 the kind
@@ -74,6 +94,21 @@ static void emitTest(struct A64* e, int rn, uint32_t mask) {
 #ifdef __x86_64__
 	int const h = x64In(e, rn, X64_S0);
 	xTestI(X(e), 4, R(h), mask);
+#elif defined(__arm__)
+	uint32_t const low = ~mask >> __builtin_ctz(~mask);
+	if (immEncode(mask) >= 0) {
+		A32(aDpI(&a_, C_AL, D_TST, true, 0, rn, mask));
+	} else if (!(low & (low + 1))) {
+		// All but some bits in a row: turned round to the top, and out
+		int const from = __builtin_ctz(~mask), many = __builtin_popcount(~mask);
+		if (from) {
+			A32(aDpR(&a_, C_AL, D_MOV, false, R12, 0, rn, S_ROR, from); aDpR(&a_, C_AL, D_MOV, true, R12, 0, R12, S_LSR, many));
+		} else {
+			A32(aDpR(&a_, C_AL, D_MOV, true, R12, 0, rn, S_LSR, many));
+		}
+	} else {
+		A32(aMovI(&a_, R12, mask); aDpR(&a_, C_AL, D_TST, true, 0, rn, R12, S_LSL, 0));
+	}
 #else
 	a64(e, 0x7200001F | (uint32_t) a64_logimm32(mask) << 10 | (uint32_t) rn << 5);
 #endif
@@ -86,6 +121,8 @@ static void emitGetFlags(struct A64* e, int rd) {
 	e8(X(e), 0x9C);
 	xPop(X(e), h);
 	x64Put(e, rd, h);
+#elif defined(__arm__)
+	A32(aMrs(&a_, rd));
 #else
 	a64(e, 0xD53B4200 | (uint32_t) rd);
 #endif
@@ -94,6 +131,8 @@ static void emitGetFlags(struct A64* e, int rd) {
 static bool emitFits(uint32_t v) { // a logical instruction's immediate
 #ifdef __x86_64__
 	return v != 0;
+#elif defined(__arm__)
+	return immEncode(v) >= 0;
 #else
 	return a64_logimm32(v) >= 0;
 #endif
@@ -103,6 +142,9 @@ static bool emitFits(uint32_t v) { // a logical instruction's immediate
 static void emitLoadX(struct A64* e, int rt, int rn, int off) {
 #ifdef __x86_64__
 	a64_ldr_x(e, rt, rn, (uint32_t) off);
+#elif defined(__arm__)
+	(void) rn;
+	A32(aMovI(&a_, R12, e->map - 256); aLdr(&a_, rt, R12, 256 + off));
 #else
 	a64(e, 0xF8400000 | ((uint32_t) off & 0x1FF) << 12 | (uint32_t) rn << 5 | (uint32_t) rt);
 #endif
@@ -111,6 +153,8 @@ static void emitLoadX(struct A64* e, int rt, int rn, int off) {
 static void emitLoadW(struct A64* e, int rt, int rn, int off) {
 #ifdef __x86_64__
 	a64_ldr_w(e, rt, rn, (uint32_t) off);
+#elif defined(__arm__)
+	emitLoadX(e, rt, rn, off);
 #else
 	a64(e, 0xB8400000 | ((uint32_t) off & 0x1FF) << 12 | (uint32_t) rn << 5 | (uint32_t) rt);
 #endif
@@ -119,6 +163,9 @@ static void emitLoadW(struct A64* e, int rt, int rn, int off) {
 static void emitStoreW(struct A64* e, int rt, int rn, int off) {
 #ifdef __x86_64__
 	a64_str_w(e, rt, rn, (uint32_t) off);
+#elif defined(__arm__)
+	(void) rn;
+	A32(aMovI(&a_, R12, e->map - 256); aStr(&a_, rt, R12, 256 + off));
 #else
 	a64(e, 0xB8000000 | ((uint32_t) off & 0x1FF) << 12 | (uint32_t) rn << 5 | (uint32_t) rt);
 #endif
@@ -127,6 +174,9 @@ static void emitStoreW(struct A64* e, int rt, int rn, int off) {
 static void emitStoreB(struct A64* e, int rt, int rn, int off) {
 #ifdef __x86_64__
 	a64_strb_w(e, rt, rn, (uint32_t) off);
+#elif defined(__arm__)
+	(void) rn;
+	A32(aMovI(&a_, R12, e->map - 256); aStrb(&a_, rt, R12, 256 + off));
 #else
 	a64(e, 0x38000000 | ((uint32_t) off & 0x1FF) << 12 | (uint32_t) rn << 5 | (uint32_t) rt);
 #endif
@@ -139,11 +189,24 @@ static void emitLoad(struct A64* e, unsigned access, int rt, int rm) {
 #ifdef __x86_64__
 	case ACC_S8: a64_ldrb_w_reg(e, rt, RRAM, rm); a64_sxtb_w(e, rt, rt); break;
 	default: a64_ldrh_w_reg(e, rt, RRAM, rm); a64_sxth_w(e, rt, rt); break;
+#elif defined(__arm__)
+	case ACC_S8: A32(aMemHR(&a_, true, H_SBYTE, rt, RRAM, rm)); break;
+	default: A32(aMemHR(&a_, true, H_SHALF, rt, RRAM, rm)); break;
 #else
 	case ACC_S8: a64(e, 0x38E06800 | (uint32_t) rm << 16 | RRAM << 5 | (uint32_t) rt); break;
 	default: a64(e, 0x78E06800 | (uint32_t) rm << 16 | RRAM << 5 | (uint32_t) rt); break;
 #endif
 	}
+}
+
+// Whether there's code from around the address in w0, into w3
+static void emitMapped(struct A64* e) {
+#ifdef __arm__
+	A32(aMovI(&a_, R12, e->map); emit32(&a_, cond(C_AL) | 0x07D00020 | R12 << 16 | W3 << 12 | JIT_PAGE << 7 | W0)); // LDRB w3, [r12, w0, LSR #5]
+#else
+	a64_lsr_w_imm(e, W3, W0, JIT_PAGE);
+	a64_ldrb_w_reg(e, W3, RMAP, W3);
+#endif
 }
 
 static void emitTo(a64ins* site, const void* to) {
@@ -160,9 +223,18 @@ static void emitCall(struct A64* e, const void* to) {
 
 // --- Stubs ---
 
+static bool lost(int h) { // in a call
+#ifdef __arm__
+	(void) h;
+	return false;
+#else
+	return h < 19;
+#endif
+}
+
 static void saveRegs(struct A64* e, bool all) {
 	for (unsigned n = 1; n < 32; n++) {
-		if (host[n] && (all || host[n] < 19)) {
+		if (host[n] && (all || lost(host[n]))) {
 			a64_str_w(e, host[n], RCPU, REGS + 4 * n);
 		}
 	}
@@ -170,7 +242,7 @@ static void saveRegs(struct A64* e, bool all) {
 
 static void loadRegs(struct A64* e, bool all) {
 	for (unsigned n = 1; n < 32; n++) {
-		if (host[n] && (all || host[n] < 19)) {
+		if (host[n] && (all || lost(host[n]))) {
 			a64_ldr_w(e, host[n], RCPU, REGS + 4 * n);
 		}
 	}
@@ -178,6 +250,30 @@ static void loadRegs(struct A64* e, bool all) {
 
 static uint8_t* helper(struct A64* e, const void* function, bool all, bool store) {
 	uint8_t* const at = BYTES(e->p);
+#ifdef __arm__
+	A32(aPush(&a_, 1u << R12 | 1u << LR));
+	saveRegs(e, all);
+	emitStoreW(e, W2, RMAP, HEAD(info));
+	if (all) {
+		emitStoreW(e, RFLAGS, RMAP, HEAD(flags));
+	}
+	// The machine, the address, and either a word or two that are one of 64 bits
+	a64_mov_w(e, W2, W1);
+	a64_mov_w(e, W1, W0);
+	(void) store;
+	emitLoadW(e, W0, RMAP, HEAD(limit));
+	a64_sub_w(e, W0, W0, RROOM);
+	a64_str_w(e, W0, RCPU, CLOCK);
+	emitLoadX(e, W0, RMAP, HEAD(f));
+	A32(aMovI(&a_, R12, (uintptr_t) function); aBlx(&a_, R12));
+	loadRegs(e, all);
+	emitLoadW(e, RROOM, RMAP, HEAD(room));
+	if (all) {
+		emitLoadW(e, RFLAGS, RMAP, HEAD(flags));
+	}
+	A32(aPop(&a_, 1u << R12 | 1u << PC));
+	return at;
+#else
 	a64_stp_x_pre(e, RTAG, 30, SP, -16);
 	saveRegs(e, all);
 	emitStoreW(e, W2, RMAP, HEAD(info));
@@ -206,10 +302,14 @@ static uint8_t* helper(struct A64* e, const void* function, bool all, bool store
 	a64_ldp_x_post(e, RTAG, 30, SP, 16);
 	a64_ret(e);
 	return at;
+#endif
 }
 
 static void stubs(struct Jit* j, struct A64* e) {
 	j->enter = (void (*)(void*, void*)) (void*) e->p;
+#ifdef __arm__
+	A32(aPush(&a_, 0x4FF8)); // r3 to r11 and lr
+#else
 	a64_stp_x_pre(e, 29, 30, SP, -96);
 	a64_stp_x(e, 19, 20, SP, 16);
 	a64_stp_x(e, 21, 22, SP, 32);
@@ -217,6 +317,7 @@ static void stubs(struct Jit* j, struct A64* e) {
 	a64_stp_x(e, 25, 26, SP, 64);
 	a64_stp_x(e, 27, 28, SP, 80);
 	a64_mov_x(e, RMAP, W0);
+#endif
 	emitLoadX(e, RCPU, RMAP, HEAD(cpu));
 	emitLoadX(e, RRAM, RMAP, HEAD(ram));
 	emitLoadW(e, RROOM, RMAP, HEAD(room));
@@ -237,6 +338,9 @@ static void stubs(struct Jit* j, struct A64* e) {
 	emitStoreW(e, W0, RMAP, HEAD(raw));
 	emitTo(out, e->p);
 	emitStoreW(e, RROOM, RMAP, HEAD(room));
+#ifdef __arm__
+	A32(aPop(&a_, 0x8FF8));
+#else
 	a64_ldp_x(e, 19, 20, SP, 16);
 	a64_ldp_x(e, 21, 22, SP, 32);
 	a64_ldp_x(e, 23, 24, SP, 48);
@@ -244,26 +348,39 @@ static void stubs(struct Jit* j, struct A64* e) {
 	a64_ldp_x(e, 27, 28, SP, 80);
 	a64_ldp_x_post(e, 29, 30, SP, 96);
 	a64_ret(e);
+#endif
 
-	stubDispatch = BYTES(e->p);
-	a64_lsr_w_imm(e, W1, W0, 1);
-	a64_lsr_w_imm(e, W2, W0, 17);
-	a64_eor_w(e, W1, W1, W2);
-	a64_ubfm_w(e, W1, W1, 0, LOOKUP_BITS - 1);
-	emitLoadX(e, W2, RMAP, HEAD(lookup));
-	a64_add_x_lsl(e, W2, W2, W1, 4);
-	a64_ldr_w(e, W1, W2, offsetof(struct Lookup, pc));
-	a64_cmp_w(e, W1, W0);
-	a64ins* const none = a64_bcond(e, A64_NE);
-	a64_ldr_x(e, W2, W2, offsetof(struct Lookup, code));
-	a64_br(e, W2);
-	emitTo(none, e->p);
-	a64_mov_w_imm(e, W1, 0);
-	emitGo(e, stubExit);
+	for (unsigned uncached = 0; uncached < 2; uncached++) {
+		*(uncached ? &stubDispatchUncached : &stubDispatch) = BYTES(e->p);
+		if (uncached) {
+			a64_eor_w_imm(e, W0, W0, (uint32_t) VARIANT_UNCACHED << 28);
+		}
+		a64_lsr_w_imm(e, W1, W0, 1);
+		a64_lsr_w_imm(e, W2, W0, 17);
+		a64_eor_w(e, W1, W1, W2);
+		a64_ubfm_w(e, W1, W1, 0, LOOKUP_BITS - 1);
+		emitLoadX(e, W2, RMAP, HEAD(lookup));
+		a64_add_x_lsl(e, W2, W2, W1, 4);
+		a64_ldr_w(e, W1, W2, offsetof(struct Lookup, pc));
+		a64_cmp_w(e, W1, W0);
+		a64ins* const none = a64_bcond(e, A64_NE);
+		a64_ldr_x(e, W2, W2, offsetof(struct Lookup, code));
+		a64_br(e, W2);
+		emitTo(none, e->p);
+		if (uncached) {
+			a64_eor_w_imm(e, W0, W0, (uint32_t) VARIANT_UNCACHED << 28);
+		}
+		a64_mov_w_imm(e, W1, 0);
+		emitGo(e, stubExit);
+	}
 
 	// Words not in the instruction cache: three clocks each
 	stubMiss = BYTES(e->p);
+#ifdef __arm__
+	A32(aPush(&a_, 1u << W0 | 1u << LR));
+#else
 	a64_stp_x_pre(e, W0, 30, SP, -16);
+#endif
 	a64_ubfm_w(e, W2, W0, 3, 9);
 	a64_add_x_lsl(e, W2, RCPU, W2, 2);
 	a64_ldr_w(e, W3, W2, TAGS);
@@ -276,7 +393,11 @@ static void stubs(struct Jit* j, struct A64* e) {
 	a64_mvn_w(e, W0, W3);
 	a64_and_w(e, W1, W1, W0);
 	a64_orr_w(e, W3, W3, W1);
+#ifdef __arm__
+	A32(aPop(&a_, 1u << W0 | 1u << LR));
+#else
 	a64_ldp_x_post(e, W0, 30, SP, 16);
+#endif
 	a64_lsr_w_imm(e, W0, W0, 10);
 	a64_lsl_w_imm(e, W0, W0, 10);
 	a64_orr_w(e, W0, W0, W3);
@@ -302,6 +423,9 @@ bool backendInit(struct Jit* j) {
 		return false;
 	}
 	struct A64 e = { .p = CODE(j->code), .end = CODE(j->code + 8192) };
+#ifdef __arm__
+	e.map = (uintptr_t) j->map;
+#endif
 	stubs(j, &e);
 	if (e.full) {
 		return false;
@@ -411,6 +535,7 @@ static void takeFlags(struct Ctx* x, struct A64* e, enum Late what, bool other) 
 	x->fresh = turn ? 0 : x->fresh;
 #else
 	bool const turn = what == LATE_SUB; // its carry after a subtraction is the other way round, however it was made
+	(void) x;
 	(void) other;
 #endif
 	(void) what;
@@ -419,9 +544,17 @@ static void takeFlags(struct Ctx* x, struct A64* e, enum Late what, bool other) 
 	}
 }
 
+// The flags of a register that a64_tst_w has just looked at
+static void emitGetTested(struct A64* e, int rd) {
+	emitGetFlags(e, rd);
+#ifdef __arm__
+	A32(aDpI(&a_, C_AL, D_BIC, false, rd, rd, 1u << F_C));
+#endif
+}
+
 // ... and after a logical one: carry stays
 static void takeLogic(struct A64* e, int scratch) {
-	emitGetFlags(e, scratch);
+	emitGetTested(e, scratch);
 	a64_and_w_imm(e, RFLAGS, RFLAGS, 1u << F_C);
 	a64_orr_w(e, RFLAGS, RFLAGS, scratch);
 }
@@ -520,6 +653,21 @@ static void willWrite(struct Ctx* x, unsigned g) {
 	x->late = LATE_NONE;
 }
 
+// After a call to a stub, on 32-bit ARM: the tag was in the link register. In the body of the code it's made again where
+// it's needed next, and cold code, which goes back to a body that has it, does so at once.
+static void retag(struct Ctx* x, struct A64* e) {
+#ifdef __arm__
+	if (e == &x->e) {
+		x->tagBase = 1;
+	} else if (x->tagBase != 1) {
+		a64_mov_w_imm(e, RTAG, x->tagBase);
+	}
+#else
+	(void) x;
+	(void) e;
+#endif
+}
+
 static uint32_t info(const struct Ctx* x, uint32_t cost, const struct Inst* i) {
 	return cost | (uint32_t) (x->b->careful ? 0 : i->rest) << 16;
 }
@@ -544,6 +692,7 @@ static void coldLink(struct Ctx* x, struct A64* e, uint32_t target, uint32_t aft
 		emitGo(e, stubExit);
 		return;
 	}
+	target ^= x->b->uncached ? (uint32_t) VARIANT_UNCACHED << 28 : 0;
 	uint32_t number;
 	struct Link* const l = jitNewLink(x->j, x->b, target, &number);
 	if (!l) {
@@ -565,7 +714,7 @@ static bool looks(const struct Inst* i) { // at the clock, or may leave
 // The instruction cache, for a word that an instruction is fetched from: the rest of its line at once, if the block
 // gets there with nothing looking at the clock before
 static void cache(struct Ctx* x, unsigned n, uint32_t word) {
-	if (x->checked != 1 && word <= x->checked) {
+	if (x->b->uncached || (x->checked != 1 && word <= x->checked)) {
 		return;
 	}
 	unsigned need = word & 4 ? 2 : 1;
@@ -609,6 +758,7 @@ static void cache(struct Ctx* x, unsigned n, uint32_t word) {
 	a64_mov_w_imm(&x->c, W0, word & ~7u);
 	a64_mov_w_imm(&x->c, W1, need);
 	emitCall(&x->c, stubMiss);
+	retag(x, &x->c);
 	emitGo(&x->c, e->p);
 }
 
@@ -776,7 +926,7 @@ static void shift(struct Ctx* x, const struct Inst* i) {
 	wrote(e, i->r2, d);
 	if (seen) {
 		a64_tst_w(e, d, d);
-		emitGetFlags(e, RFLAGS);
+		emitGetTested(e, RFLAGS);
 		if (F_C) {
 			a64_lsl_w_imm(e, W1, W1, F_C);
 		}
@@ -793,6 +943,27 @@ static void multiply(struct Ctx* x, const struct Inst* i) {
 	x->late = LATE_NONE;
 	x->fresh = 0;
 	int const a = readReg(x, e, i->r2, W0), b = readReg(x, e, i->r1, W1);
+#ifdef __arm__
+	A32(aMull(&a_, i->kind == K_MUL ? M_SMULL : M_UMULL, false, W0, W1, a, b));
+	int const high = destReg(30, W1);
+	a64_mov_w(e, high, W1);
+	wrote(e, 30, high);
+	if (i->r2) {
+		int const d = destReg(i->r2, W0);
+		a64_mov_w(e, d, W0);
+		wrote(e, i->r2, d);
+	}
+	if (seen) {
+		a64_tst_w(e, W0, W0);
+		takeLogic(e, W3);
+		if (i->kind == K_MUL) {
+			A32(aDpR(&a_, C_AL, D_CMP, true, 0, W1, W0, S_ASR, 31));
+		} else {
+			a64_cmp_w_imm(e, W1, 0);
+		}
+		A32(aDpI(&a_, C_NE, D_ORR, false, RFLAGS, RFLAGS, 1u << F_V));
+	}
+#else
 	(i->kind == K_MUL ? a64_smull : a64_umull)(e, W0, a, b);
 	int const high = destReg(30, W1);
 	a64_lsr_x_imm(e, high, W0, 32);
@@ -815,6 +986,7 @@ static void multiply(struct Ctx* x, const struct Inst* i) {
 		a64_lsl_w_imm(e, W1, W1, F_V);
 		a64_orr_w(e, RFLAGS, RFLAGS, W1);
 	}
+#endif
 }
 
 // Whether the condition holds: the host's condition if its flags are still the last instruction's, else -1 with
@@ -877,7 +1049,11 @@ static void takeRoom(struct A64* e, uint32_t cost) {
 }
 
 static void askedToLeave(struct A64* e) { // w3
+#ifdef __arm__
+	a64_mov_w(e, W3, W1);
+#else
 	a64_lsr_x_imm(e, W3, W0, 32);
+#endif
 }
 
 static void access(struct Ctx* x, const struct Inst* i) {
@@ -900,13 +1076,13 @@ static void access(struct Ctx* x, const struct Inst* i) {
 		} else {
 			int const v = readReg(x, e, i->r2, W1);
 			(i->access == ACC_8 ? a64_strb_w_reg : i->access == ACC_16 ? a64_strh_w_reg : a64_str_w_reg)(e, v, RRAM, W0);
-			a64_lsr_w_imm(e, W3, W0, JIT_PAGE);
-			a64_ldrb_w_reg(e, W3, RMAP, W3);
+			emitMapped(e);
 			a64ins* const code = a64_cbnz_w(e, W3);
 			emitTo(code, c->p);
 			a64_mov_w_imm(c, W1, i->access == ACC_8 ? 1 : i->access == ACC_16 ? 2 : 4);
 			a64_mov_w_imm(c, W2, info(x, cost, i));
 			emitCall(c, stubWritten);
+			retag(x, c);
 			askedToLeave(c);
 			emitTo(a64_cbz_w(c, W3), e->p);
 			coldExit(x, next, afterOf(i));
@@ -925,6 +1101,7 @@ static void access(struct Ctx* x, const struct Inst* i) {
 	}
 	a64_mov_w_imm(s, W2, info(x, cost, i));
 	emitCall(s, load ? stubLoad : stubStore);
+	retag(x, s);
 	askedToLeave(s);
 	if (load && i->r2) {
 		a64_mov_w(s, d, W0);
@@ -981,6 +1158,9 @@ bool backendCompile(struct Jit* j, struct Block* b, const struct Inst* in, unsig
 	struct Ctx x = { .j = j, .b = b, .in = in, .count = count, .checked = 1, .tagBase = 1,
 		.e = { .p = CODE(j->hot), .end = CODE(j->hotEnd) }, .c = { .p = CODE(j->cold), .end = CODE(j->coldEnd) } };
 	struct A64* const e = &x.e;
+#ifdef __arm__
+	e->map = x.c.map = (uintptr_t) j->map;
+#endif
 	b->entry = j->hot;
 	if (!b->careful) {
 		a64_cmp_w_imm(e, RROOM, worst);
@@ -1007,6 +1187,8 @@ bool backendCompile(struct Jit* j, struct Block* b, const struct Inst* in, unsig
 			x.fresh = 0;
 		}
 		cacheInst(&x, n);
+		// Without the cache each halfword's fetch takes a clock (which a step on the exact processor counts itself)
+		x.cost += b->uncached && i->kind != K_STEP ? i->len / 2 : 0;
 		if (!b->careful && n + 1 < count && (in[n + 1].kind == K_BCOND || in[n + 1].kind == K_SETF) && !looks(i)) {
 			cacheInst(&x, n + 1); // so that the flags in between stay
 		}
@@ -1076,14 +1258,22 @@ bool backendCompile(struct Jit* j, struct Block* b, const struct Inst* in, unsig
 			a64_mov_w_imm(e, W1, i->pc + i->len);
 			a64_mov_w_imm(e, W2, info(&x, x.cost, i));
 			emitCall(e, stubStep);
+			retag(&x, e);
+#ifdef __arm__
+			a64_orr_w(e, W0, W0, W1);
+			emitTo(a64_cbnz_w(e, W0), x.c.p);
+#else
 			emitTo(a64_cbnz_x(e, W0), x.c.p);
+#endif
 			emitGo(&x.c, stubLeft);
 			x.fresh = 0;
 			break;
 		case K_JR: case K_JAL:
 			if (i->kind == K_JAL) {
 				willWrite(&x, 31);
-				a64_mov_w_imm(e, host[31], i->pc + 4);
+				d = destReg(31, W2);
+				a64_mov_w_imm(e, d, i->pc + 4);
+				wrote(e, 31, d);
 			}
 			settleFlags(&x);
 			takeRoom(e, x.cost + 3);
@@ -1095,7 +1285,7 @@ bool backendCompile(struct Jit* j, struct Block* b, const struct Inst* in, unsig
 			takeRoom(e, x.cost + 3);
 			int const r = readReg(&x, e, i->r1, W0);
 			a64_and_w_imm(e, W0, r, ~1u);
-			emitGo(e, stubDispatch);
+			emitGo(e, b->uncached ? stubDispatchUncached : stubDispatch);
 			ended = true;
 			break;
 		}
@@ -1109,7 +1299,7 @@ bool backendCompile(struct Jit* j, struct Block* b, const struct Inst* in, unsig
 		settleFlags(&x);
 		takeRoom(e, x.cost);
 		const struct Inst* const last = &in[count - 1];
-		coldLink(&x, e, jitKey(j->f, b->end, last->loaded, last->stored), afterOf(last));
+		coldLink(&x, e, jitKey(j->f, b->end, last->loaded, last->stored) ^ (b->uncached ? (uint32_t) VARIANT_UNCACHED << 28 : 0), afterOf(last));
 	}
 	if (e->full || x.c.full || x.failed) {
 		return false;
@@ -1122,6 +1312,18 @@ bool backendCompile(struct Jit* j, struct Block* b, const struct Inst* in, unsig
 	__builtin___clear_cache((char*) cold, (char*) j->cold);
 	for (unsigned n = 0; n < b->outs; n++) {
 		backendLink(b->out[n].site, b->out[n].stub);
+	}
+	const char* const dump = getenv("ARQPCE_JITDUMP"); // a file for each block's code, its body and then its cold part
+	if (dump) {
+		static unsigned number;
+		char name[512];
+		snprintf(name, sizeof name, "%s/%05u-%08X%s", dump, number++, b->pc, b->careful ? "c" : "");
+		FILE* const o = fopen(name, "wb");
+		if (o) {
+			fwrite(hot, 1, (size_t) (j->hot - hot), o);
+			fwrite(cold, 1, (size_t) (j->cold - cold), o);
+			fclose(o);
+		}
 	}
 	return true;
 }
