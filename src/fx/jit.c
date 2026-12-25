@@ -92,7 +92,10 @@ static struct Block** hashOf(struct Jit* j, uint32_t pc) {
 }
 
 struct Link* jitNewLink(struct Jit* j, struct Block* from, uint32_t target, uint32_t* number) {
-	if (j->linkCount == j->linkCap) {
+	uint32_t n = j->linkSpare;
+	if (n) {
+		j->linkSpare = (uint32_t) (uintptr_t) j->links[n - 1];
+	} else if (j->linkCount == j->linkCap) {
 		uint32_t const cap = j->linkCap ? j->linkCap * 2 : 4096;
 		struct Link** const more = realloc(j->links, cap * sizeof *more);
 		if (!more) {
@@ -102,10 +105,26 @@ struct Link* jitNewLink(struct Jit* j, struct Block* from, uint32_t target, uint
 		j->linkCap = cap;
 	}
 	struct Link* const l = &from->out[from->outs++];
-	*l = (struct Link) { .target = target, .from = from };
-	j->links[j->linkCount] = l;
-	*number = ++j->linkCount;
+	n = n ? n : ++j->linkCount;
+	*l = (struct Link) { .target = target, .from = from, .number = n };
+	j->links[n - 1] = l;
+	*number = n;
 	return l;
+}
+
+// A block's links' numbers are for others again: until then each spare one's place has the next's number
+static void spareLinks(struct Jit* j, struct Block* b) {
+	while (b->outs) {
+		uint32_t const n = b->out[--b->outs].number;
+		j->links[n - 1] = (struct Link*) (uintptr_t) j->linkSpare;
+		j->linkSpare = n;
+	}
+}
+
+static void freeBlock(struct Block* b) {
+	free(b->out);
+	free(b->bytes);
+	free(b);
 }
 
 static void setLookup(struct Jit* j, uint32_t pc, void* code) {
@@ -146,6 +165,7 @@ static void removeBlock(struct Jit* j, struct Block* b) {
 		return;
 	}
 	b->valid = false;
+	j->live[b->stretch] -= b->size;
 	j->kills++;
 	if (!b->careful) {
 		setLookup(j, b->key, NULL);
@@ -169,7 +189,7 @@ static void removeBlock(struct Jit* j, struct Block* b) {
 			backendLink(l->site, l->stub);
 		}
 	}
-	if (b->pc < FX_RAM) {
+	if (b->pc < FX_RAM && !b->careful) {
 		for (uint32_t p = b->pc >> 10; p <= (b->end - 1) >> 10; p++) {
 			for (struct PageNode** at = &j->pages[p]; *at; at = &(*at)->next) {
 				if ((*at)->block == b) {
@@ -191,25 +211,79 @@ static void removeBlock(struct Jit* j, struct Block* b) {
 	}
 	if (b->twin) {
 		removeBlock(j, b->twin);
-		b->twin = NULL;
 	}
 }
 
-static void nextStretch(struct Jit* j, uint8_t* base) {
+// Lays a stretch out from its start: nothing in it may be in use
+static void fill(struct Jit* j, unsigned n) {
+	uint8_t* const base = j->start + (size_t) n * j->stretchSize;
+	j->stretch = n;
 	j->hot = base;
-	j->hotEnd = base + HOT_PART;
+	j->hotEnd = base + j->stretchSize / 8 * 3;
 	j->cold = j->hotEnd;
-	j->coldEnd = base + STRETCH;
+	j->coldEnd = base + j->stretchSize;
+}
+
+static void takeOff(struct Block** list, const struct Block* b, bool hash) {
+	while (*list && *list != b) {
+		list = hash ? &(*list)->hashNext : &(*list)->stretchNext;
+	}
+	if (*list) {
+		*list = hash ? b->hashNext : b->stretchNext;
+	}
+}
+
+// All blocks with code in a stretch go, each with its careful copy or the block it's a copy of, so nothing leads there
+static void evict(struct Jit* j, unsigned n) {
+	while (j->in[n]) {
+		struct Block* const b = j->in[n];
+		struct Block* const pair[2] = { b, b->twin };
+		removeBlock(j, b);
+		for (unsigned i = 0; i < 2; i++) {
+			struct Block* const gone = pair[i];
+			if (gone) {
+				takeOff(&j->in[gone->stretch], gone, false);
+				if (!gone->careful) {
+					takeOff(hashOf(j, gone->key), gone, true);
+				}
+				spareLinks(j, gone);
+				freeBlock(gone);
+			}
+		}
+	}
+	j->reclaims++;
+}
+
+// Goes on in the next stretch, or, with all of them begun, in the one with the least code still in use. Not in the one
+// just filled, nor where the block is that gets a careful copy.
+static bool nextStretch(struct Jit* j) {
+	if (j->used < j->stretches) {
+		fill(j, j->used++);
+		return true;
+	}
+	int least = -1;
+	for (unsigned n = 0; n < j->stretches; n++) {
+		if (n != j->stretch && !(j->pinned && n == j->pinned->stretch) && (least < 0 || j->live[n] < j->live[least])) {
+			least = (int) n;
+		}
+	}
+	if (least < 0) {
+		return false;
+	}
+	evict(j, (unsigned) least);
+	fill(j, (unsigned) least);
+	return true;
 }
 
 static void flush(struct Jit* j) {
-	for (struct Block* b = j->all, *next; b; b = next) {
-		next = b->allNext;
-		free(b->out);
-		free(b->bytes);
-		free(b);
+	for (unsigned n = 0; n < STRETCHES; n++) {
+		for (struct Block* b = j->in[n], *next; b; b = next) {
+			next = b->stretchNext;
+			freeBlock(b);
+		}
+		j->in[n] = NULL;
+		j->live[n] = 0;
 	}
-	j->all = NULL;
 	memset(j->hash, 0, sizeof j->hash);
 	for (unsigned p = 0; p < sizeof j->pages / sizeof *j->pages; p++) {
 		for (struct PageNode* n = j->pages[p], *next; n; n = next) {
@@ -222,8 +296,9 @@ static void flush(struct Jit* j) {
 	for (unsigned n = 0; n < 1u << LOOKUP_BITS; n++) {
 		j->lookup[n] = (struct Lookup) { .pc = 1 };
 	}
-	j->linkCount = 0;
-	nextStretch(j, j->start);
+	j->linkCount = j->linkSpare = 0;
+	j->used = 1;
+	fill(j, 0);
 	j->flushes++;
 }
 
@@ -240,6 +315,11 @@ static struct Block* compile(struct Jit* j, uint32_t key, bool careful) {
 		if (b->key == key && !b->valid && !b->careful && !memcmp(b->bytes, source(f, pc), b->end - pc) && b->idle == among(j->idle, b->backAt) &&
 			(j->trap < b->pc || j->trap >= b->end)) {
 			b->valid = true;
+			j->live[b->stretch] += b->size;
+			if (b->twin) {
+				b->twin->valid = true;
+				j->live[b->twin->stretch] += b->twin->size;
+			}
 			b->fires = 0;
 			if (!addPages(j, b)) {
 				return NULL;
@@ -317,28 +397,27 @@ static struct Block* compile(struct Jit* j, uint32_t key, bool careful) {
 		return NULL;
 	}
 	memcpy(b->bytes, source(f, pc), at - pc);
-	uint32_t const firstLink = j->linkCount;
 	for (unsigned tries = 0; ; tries++) {
-		if (j->hotEnd - j->hot >= HOT_ROOM && j->coldEnd - j->cold >= COLD_ROOM && backendCompile(j, b, in, count, before[count - 1])) {
+		const uint8_t* const hot = j->hot;
+		const uint8_t* const cold = j->cold;
+		if (j->hotEnd - hot >= HOT_ROOM && j->coldEnd - cold >= COLD_ROOM && backendCompile(j, b, in, count, before[count - 1])) {
+			b->size = (uint32_t) ((j->hot - hot) + (j->cold - cold));
 			break;
 		}
-		j->linkCount = firstLink;
-		b->outs = 0;
-		if (tries || j->coldEnd + STRETCH > j->code + CODE_SIZE) {
-			free(b->bytes);
-			free(b->out);
-			free(b);
-			if (!tries) {
-				flush(j);
-				j->killed = true;
-			}
+		spareLinks(j, b);
+		unsigned const reclaims = (unsigned) j->reclaims;
+		bool const more = !tries && nextStretch(j);
+		j->killed |= reclaims != (unsigned) j->reclaims; // a link the caller has may be gone
+		if (!more) {
+			freeBlock(b);
 			return NULL;
 		}
-		nextStretch(j, j->coldEnd);
 	}
 	b->valid = true;
-	b->allNext = j->all;
-	j->all = b;
+	b->stretch = (uint8_t) j->stretch;
+	j->live[b->stretch] += b->size;
+	b->stretchNext = j->in[b->stretch];
+	j->in[b->stretch] = b;
 	j->compiled++;
 	j->ends[ended ? last->kind : K_END]++;
 	if (careful) {
@@ -383,9 +462,11 @@ void jitStateLoaded(struct Fx* f) {
 	if (!j) {
 		return;
 	}
-	for (struct Block* b = j->all; b; b = b->allNext) {
-		if (b->valid && !b->careful && b->pc < FX_RAM && memcmp(b->bytes, f->s.ram + b->pc, b->end - b->pc)) {
-			removeBlock(j, b);
+	for (unsigned n = 0; n < j->used; n++) {
+		for (struct Block* b = j->in[n]; b; b = b->stretchNext) {
+			if (b->valid && !b->careful && b->pc < FX_RAM && memcmp(b->bytes, f->s.ram + b->pc, b->end - b->pc)) {
+				removeBlock(j, b);
+			}
 		}
 	}
 	j->next = 1;
@@ -509,9 +590,11 @@ static bool over(const struct Block* b, uint32_t a) {
 // Compiled code doesn't look for the trap, whether it's on or not, so that address is the exact processor's
 static void moveTrap(struct Jit* j, uint32_t a) {
 	j->trap = a;
-	for (struct Block* b = j->all; b; b = b->allNext) {
-		if (b->valid && !b->careful && over(b, a)) {
-			removeBlock(j, b);
+	for (unsigned n = 0; n < j->used; n++) {
+		for (struct Block* b = j->in[n]; b; b = b->stretchNext) {
+			if (b->valid && !b->careful && over(b, a)) {
+				removeBlock(j, b);
+			}
 		}
 	}
 }
@@ -610,9 +693,12 @@ bool jitRun(struct Fx* f) {
 	struct Block* const b = find(j, jitKey(f, now, c->loaded, c->stored));
 	if (b && !b->twin && f->limit - c->clock <= MAX_WORST * 2 && !fxJitWanted(f) && ++b->fires >= CAREFUL_AFTER) {
 		j->exits[2]++;
+		j->pinned = b;
 		struct Block* const twin = compile(j, b->key, true);
-		if (twin && !j->killed) {
+		j->pinned = NULL;
+		if (twin) {
 			b->twin = twin;
+			twin->twin = b;
 			backendLink(b->late, twin->entry);
 			return true; // to go into it
 		}
@@ -647,6 +733,9 @@ bool jitInit(struct Fx* f) {
 	}
 	j->stats = getenv("ARQPCE_JITSTATS") != NULL;
 	f->jit = j;
+	const char* const small = getenv("ARQPCE_JITSMALL"); // to see code memory run out soon
+	j->stretchSize = small && *small == '1' ? SMALL_STRETCH : STRETCH;
+	j->stretches = small && *small == '1' ? SMALL_STRETCHES : STRETCHES;
 	flush(j);
 	j->flushes = 0;
 	return true;
@@ -658,9 +747,9 @@ void jitFree(struct Fx* f) {
 		return;
 	}
 	if (j->stats) {
-		fprintf(stderr, "jit: compiled %llu careful %llu back %llu gone %llu flushed %llu; entered %llu, exact %llu, left unlinked %llu, for good %llu, for a careful copy %llu, inside %llu; rounds passed over %llu\n",
+		fprintf(stderr, "jit: compiled %llu careful %llu back %llu gone %llu stretches emptied %llu; entered %llu, exact %llu, left unlinked %llu, for good %llu, for a careful copy %llu, inside %llu; rounds passed over %llu\n",
 			(unsigned long long) j->compiled, (unsigned long long) j->carefuls, (unsigned long long) j->revived, (unsigned long long) j->kills,
-			(unsigned long long) j->flushes, (unsigned long long) j->entries, (unsigned long long) j->stepped, (unsigned long long) j->exits[0],
+			(unsigned long long) j->reclaims, (unsigned long long) j->entries, (unsigned long long) j->stepped, (unsigned long long) j->exits[0],
 			(unsigned long long) j->exits[1], (unsigned long long) j->exits[2], (unsigned long long) j->exits[3], (unsigned long long) j->skips);
 		fprintf(stderr, "jit: exact halted %llu, cache off %llu, a trap set %llu (at %X), no memory %llu, else %llu, inside a block %llu, new %llu, not compiled %llu\n",
 			(unsigned long long) j->refused[0], (unsigned long long) j->refused[1], (unsigned long long) j->refused[6], j->trap,

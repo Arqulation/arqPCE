@@ -196,6 +196,7 @@ int main(int argc, char** argv) {
 	for (uint32_t n = first; n < first + seeds; n++) {
 		for (unsigned k = 0; k < 2; k++) {
 			jitFree(f[k]);
+			setenv("ARQPCE_JITSMALL", n % 2 ? "1" : "0", 1); // so that code memory is used again and again
 			fxLoad(f[k], bios, FX_BIOS);
 			if (k && !jitInit(f[k])) {
 				printf("no recompiler here\n");

@@ -14,8 +14,10 @@ enum {
 	MAX_WORST = 160, // clocks that a block may take at most, so that events don't fall inside so often
 	LOOKUP_BITS = 16,
 	CODE_SIZE = 32 << 20,
-	STRETCH = 1 << 20, // of which the first part is blocks' bodies, and the rest their cold code
-	HOT_PART = 384 << 10,
+	STRETCH = 1 << 20, // of which the first three eighths are blocks' bodies, and the rest their cold code
+	STRETCHES = CODE_SIZE / STRETCH - 1, // (the stubs come before them)
+	SMALL_STRETCH = 88 << 10, // these are to test by
+	SMALL_STRETCHES = 3,
 	HOT_ROOM = 16 << 10,
 	COLD_ROOM = 48 << 10,
 	CAREFUL_AFTER = 3, // events in a block before it gets its careful copy
@@ -48,6 +50,7 @@ struct Link {
 	struct Block* from;
 	struct Block* to;
 	struct Link* next; // of those into the same block
+	uint32_t number;
 };
 
 struct Block {
@@ -57,14 +60,16 @@ struct Block {
 	uint8_t fires;
 	uint32_t backTo, backAt; // the branch back it ends in, if any (backTo is odd if not)
 	uint32_t hits, hitFrame;
-	struct Block* twin;     // its careful copy
+	struct Block* twin;     // its careful copy, or the block it's a copy of: they come and go together
 	uint8_t* entry;
 	uint8_t* late;          // where it goes when something is due inside it: to its twin, once it has one
 	struct Link* incoming;
 	struct Link* out;
 	unsigned outs;
 	struct Block* hashNext; // valid or not
-	struct Block* allNext;
+	struct Block* stretchNext;
+	uint8_t stretch;        // where its code is
+	uint32_t size;          // of its code
 	uint8_t* bytes;         // what it was compiled from
 };
 
@@ -102,13 +107,17 @@ struct Jit {
 	uint8_t* cold;
 	uint8_t* coldEnd;
 	struct Block* hash[1 << 12];
-	struct Block* all;
+	struct Block* in[STRETCHES]; // by stretch, valid or not
+	uint32_t live[STRETCHES];    // bytes of code in use there
+	unsigned stretch, stretches, used; // the one being filled, how many there may be, and how many were begun
+	uint32_t stretchSize;
+	const struct Block* pinned;  // it gets a careful copy now
 	struct PageNode {
 		struct Block* block;
 		struct PageNode* next;
 	}* pages[FX_RAM >> 10];
 	struct Link** links; // by number
-	uint32_t linkCount, linkCap;
+	uint32_t linkCount, linkCap, linkSpare;
 	uint8_t seen[1 << LOOKUP_BITS];
 	uint32_t next;       // where the exact processor gets to without a branch
 	uint32_t frame;
@@ -119,7 +128,7 @@ struct Jit {
 	bool killed;
 	void (*enter)(void* map, void* code);
 	bool stats;
-	uint64_t compiled, carefuls, revived, kills, flushes, entries, stepped, exits[4], refused[8], ends[64], skips, helped[ACC_KINDS * 2];
+	uint64_t compiled, carefuls, revived, kills, reclaims, flushes, entries, stepped, exits[4], refused[8], ends[64], skips, helped[ACC_KINDS * 2];
 };
 
 #define HEAD(field) ((int) offsetof(struct Head, field) - (int) offsetof(struct Jit, map))
