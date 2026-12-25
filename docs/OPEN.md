@@ -55,7 +55,20 @@ of trust is the maker's manual, then a measurement on a console. What another em
 | **The first bytes of where the music is (DD).** The BIOS manual gives the fields, not every value of the first. | 0 playing, 2 paused, 3 stopped. | A test on a console |
 | **The Arcade Card's trigger set to 11.** The notes say both "either byte" and "only $1AxA". | Only $1AxA. | A test on a console |
 
+## The link cable
+
+No description of it was found. This is what the programs of seven cards send, wait for and test.
+
+| Question | What arqPCE does | What would settle it |
+| --- | --- | --- |
+| **How the two consoles are joined.** While a console holds CLR high its controller port answers with the other's lines. Bit 0 is the other's CLR. Bit 1 is a wire that both SELs share, low if either is: one card tells a handheld console from others by it, and in another what's sent arrives one bit late only this way, which its receiver puts right. | As the programs need it | Readings of $1000 on two joined consoles |
+| **What the port reads with nothing plugged in.** | As on any other console: 0 with CLR high | The same |
+| **How far apart the two are.** Each game waits for the other by counting, so how their frames lie against each other matters. | The second runs nine lines ahead, always | |
+| **A maze that doesn't arrive.** One card's sender looks for the other every 55 cycles, and if it finds it in about the first 16 of them the receiver gives up or reads a bit wrong. | The same, as its program is written | The card on two joined consoles |
+
 ## Not done
+
+- The link cable between two devices with a console each. Together runs both on each device.
 
 - The V810: the manual says a search for a bit leaves its address "1 bit before" the
   one found. Taken as the bit after it in the search's direction, which is what its count of the bits left says.
