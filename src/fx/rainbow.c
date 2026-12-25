@@ -187,20 +187,26 @@ static void transform(const int32_t* in, unsigned rows, uint8_t* out) {
 				part[v][x] >>= 9;
 			}
 		}
-		for (unsigned y = 0; y < 8; y++) {
-			int32_t sum[8];
+		// The waves with an even number are the same from the bottom up, and the odd ones the other way round
+		for (unsigned y = 0; y < 4; y++) {
+			int32_t even[8], odd[8] = { 0 };
 			for (unsigned x = 0; x < 8; x++) {
-				sum[x] = 1 << 16;
+				even[x] = (1 << 16) + (128 << 17);
 			}
 			for (unsigned v = 0; v < 8; v++) {
 				int32_t const by = wave[y][v];
+				int32_t* const sum = v & 1 ? odd : even;
 				for (unsigned x = 0; rows >> v & 1 && x < 8; x++) {
 					sum[x] += part[v][x] * by;
 				}
 			}
 			for (unsigned x = 0; x < 8; x++) {
-				int32_t const dot = (sum[x] >> 17) + 128;
+				int32_t const dot = (even[x] + odd[x]) >> 17;
 				out[y * 8 + x] = (uint8_t) (dot < 0 ? 0 : dot > 255 ? 255 : dot);
+			}
+			for (unsigned x = 0; x < 8; x++) {
+				int32_t const dot = (even[x] - odd[x]) >> 17;
+				out[(7 - y) * 8 + x] = (uint8_t) (dot < 0 ? 0 : dot > 255 ? 255 : dot);
 			}
 		}
 		return;
@@ -361,10 +367,14 @@ unsigned rainbowStrip(struct Rainbow* r, const uint8_t* p, unsigned size, uint32
 			}
 		}
 		for (unsigned y = 0; !r->blind && y < 16; y++) {
-			for (unsigned x = 0; x < 16; x++) {
-				unsigned const c = (y >> 1) * 8 + (x >> 1);
-				dots[y * RAINBOW_WIDTH + block * 16 + x] =
-					(uint32_t) (s[(x >> 3) * 2 + (y >> 3)][(y & 7) * 8 + (x & 7)] << 16 | s[4][c] << 8 | s[5][c]);
+			const uint8_t* const left = &s[y >> 3][(y & 7) * 8];
+			const uint8_t* const right = &s[2 + (y >> 3)][(y & 7) * 8];
+			const uint8_t* const u = &s[4][(y >> 1) * 8];
+			const uint8_t* const v = &s[5][(y >> 1) * 8];
+			uint32_t* const to = &dots[y * RAINBOW_WIDTH + block * 16];
+			for (unsigned x = 0; x < 8; x++) {
+				to[x] = (uint32_t) (left[x] << 16 | u[x >> 1] << 8 | v[x >> 1]);
+				to[8 + x] = (uint32_t) (right[x] << 16 | u[4 + (x >> 1)] << 8 | v[4 + (x >> 1)]);
 			}
 		}
 	}
