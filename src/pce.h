@@ -200,8 +200,8 @@ void pceSetCentredSound(struct Pce* p, bool centred);
 
 // As much as one takes at most
 size_t pceStateSize(const struct Pce* p);
-// How much this one takes
-size_t pceSave(const struct Pce* p, uint8_t* data);
+// How much this one takes. Only between frames, as is loading one
+size_t pceSave(struct Pce* p, uint8_t* data);
 // False, and nothing changed, if it isn't a state of this model's
 bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size);
 

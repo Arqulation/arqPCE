@@ -88,8 +88,10 @@ int main(int argc, char** argv) {
 	fxSave(f, good);
 	uint32_t const first = run(f, 10);
 	bool const took = fxLoadState(f, good, n);
+	fxSave(f, bad);
+	bool const kept = !memcmp(good, bad, n);
 	uint32_t const again = run(f, 10);
-	printf("a state replays: %s\n", took && first == again ? "right" : "WRONG");
+	printf("a state replays: %s\n", took && kept && first == again ? "right" : "WRONG");
 	memcpy(bad, good, n);
 	bad[0] ^= 1;
 	bool const refused = !fxLoadState(f, bad, n) && !fxLoadState(f, good, n - 1);

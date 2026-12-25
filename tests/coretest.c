@@ -417,10 +417,27 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	uint32_t hashes[2][2];
+	bool changed = false;
 	for (int pass = 0; pass < 2; pass++) {
 		if (pass && !p_retro_unserialize(state, stateSize)) {
 			printf("UNSERIALIZE FAILED\n");
 			return 1;
+		}
+		if (pass) {
+			// Saved again at once it must be the same to the byte: netplay compares it with the other player's
+			uint8_t* const again = calloc(1, stateSize);
+			const uint8_t* const was = state;
+			size_t differ = 0;
+			if (again && p_retro_serialize(again, stateSize)) {
+				for (size_t i = 0; i < stateSize; i++) {
+					if (again[i] != was[i] && differ++ < 40) {
+						printf("state byte %zu: %02X, loaded and saved %02X\n", i, was[i], again[i]);
+					}
+				}
+			}
+			free(again);
+			printf("a state loaded and saved again: %zu bytes differ\n", differ);
+			changed = differ != 0;
 		}
 		videoHash = audioHash = 0;
 		static uint32_t frameHashes[120];
@@ -438,10 +455,10 @@ int main(int argc, char** argv) {
 		hashes[pass][0] = videoHash;
 		hashes[pass][1] = audioHash;
 	}
-	bool same = hashes[0][0] == hashes[1][0] && hashes[0][1] == hashes[1][1];
+	bool same = hashes[0][0] == hashes[1][0] && hashes[0][1] == hashes[1][1] && !changed;
 	printf("%s %ux%u aspect %.4f %.4f fps %.0f Hz, state %zu bytes, %zu audio frames, replay %s\n", same ? "OK" : "FAIL",
 		frameWidth, frameHeight, av.geometry.aspect_ratio, av.timing.fps, av.timing.sample_rate, stateSize, audioFrames,
-		same ? "same" : hashes[0][0] != hashes[1][0] ? "DIFFERS (picture)" : "DIFFERS (sound)");
+		same ? "same" : hashes[0][0] == hashes[1][0] && hashes[0][1] == hashes[1][1] ? "same, STATE CHANGED" : hashes[0][0] != hashes[1][0] ? "DIFFERS (picture)" : "DIFFERS (sound)");
 	// CORETEST_RAM=n: the first n bytes of the console's RAM
 	if (getenv("CORETEST_RAM")) {
 		const uint8_t* ram = p_retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);

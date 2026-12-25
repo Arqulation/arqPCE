@@ -193,6 +193,17 @@ int main(int argc, char** argv) {
 				printf("frame %u: its own state is refused\n", frame);
 				return 1;
 			}
+			// Saved again it must be the same to the byte: netplay compares it with the other player's
+			uint8_t* const again = malloc(fxStateSize());
+			if (!again) {
+				return 1;
+			}
+			fxSave(&fx, again);
+			if (memcmp(state, again, fxStateSize())) {
+				printf("frame %u: a state changed when it was loaded\n", frame);
+				return 1;
+			}
+			free(again);
 		}
 		// The sound, with FXSOUND, as 16-bit stereo, and how loud it is
 		static FILE* sound;

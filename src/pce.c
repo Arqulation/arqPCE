@@ -578,7 +578,53 @@ static uint32_t kind(const struct Pce* p) {
 	return (uint32_t) p->model | (p->cd ? (p->cd->memory + 1u) << 8 : 0);
 }
 
-size_t pceSave(const struct Pce* p, uint8_t* data) {
+static void flag(bool* b) {
+	unsigned char c;
+	memcpy(&c, b, 1);
+	*b = c != 0;
+}
+
+// No value in a state may lead the machine outside its memory or into a loop. It's done as one is saved too, so
+// that whoever loads it goes on from the same bytes: netplay compares them.
+static void tidy(struct Pce* p) {
+	struct PceState* const s = &p->s;
+	flag(&s->frameDone);
+	flag(&s->longFrame);
+	flag(&s->storeSecond);
+	flag(&s->backupOpen);
+	flag(&s->cardRamOn);
+	s->cardRamOn &= p->romBanks == 0x40;
+	flag(&s->psg.centred);
+	// States are made between frames, where the line starts at 0 and the processor is at most an
+	// instruction past it
+	s->lineAt = 0;
+	s->line = s->line < (s->longFrame ? 263 : 262) ? s->line : 0;
+	s->cpu.clock = s->cpu.clock < 0 || s->cpu.clock > 65536 * 6 * 12 * 2 ? 0 : s->cpu.clock;
+	s->soundOffset = s->soundOffset < 0 || s->soundOffset >= PCE_SAMPLE ? 0 : s->soundOffset / 3 * 3;
+	s->psg.now = s->psg.now < 0 || s->psg.now > 600 ? 0 : s->psg.now;
+	s->drawn = s->drawn > PCE_LINE / 2 ? 0 : s->drawn;
+	s->colourAddress &= 0x1FF;
+	for (unsigned i = 0; i < 512; i++) {
+		s->colours[i] &= 0x1FF;
+	}
+	s->window[0] &= 0x3FF;
+	s->window[1] &= 0x3FF;
+	s->player = s->player > PCE_PLAYERS ? PCE_PLAYERS : s->player;
+	s->mouseStep &= 3;
+	s->bank &= 3;
+	pceCpuLoaded(p);
+	psgLoaded(&s->psg);
+	mixerLoaded(&s->mixer);
+	vdcLoaded(&s->vdc[0], 0);
+	vdcLoaded(&s->vdc[1], 0);
+	s->vdc[1].dot = s->vdc[0].dot;
+	if (p->cd) {
+		cdLoaded(p->cd);
+	}
+}
+
+size_t pceSave(struct Pce* p, uint8_t* data) {
+	tidy(p);
 	struct StateHeader const h = { STATE_MAGIC, STATE_VERSION, kind(p), sizeof(struct PceState) };
 	uint8_t* at = data;
 	memcpy(at, &h, sizeof h);
@@ -600,12 +646,6 @@ size_t pceSave(const struct Pce* p, uint8_t* data) {
 		at += memoryBaseSave(p->base, at);
 	}
 	return (size_t) (at - data);
-}
-
-static void flag(bool* b) {
-	unsigned char c;
-	memcpy(&c, b, 1);
-	*b = c != 0;
 }
 
 bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
@@ -645,41 +685,12 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	struct PceState* const s = &p->s;
 	bool const centred = s->psg.centred;
 	memcpy(s, data + sizeof h, sizeof *s);
-	flag(&s->frameDone);
-	flag(&s->longFrame);
-	flag(&s->storeSecond);
-	flag(&s->backupOpen);
-	flag(&s->cardRamOn);
-	s->cardRamOn &= p->romBanks == 0x40;
 	flag(&s->psg.centred);
 	s->psg.centred = centred;
-	// States are made between frames, where the line starts at 0 and the processor is at most an
-	// instruction past it
-	s->lineAt = 0;
-	s->line = s->line < (s->longFrame ? 263 : 262) ? s->line : 0;
-	s->cpu.clock = s->cpu.clock < 0 || s->cpu.clock > 65536 * 6 * 12 * 2 ? 0 : s->cpu.clock;
-	s->soundOffset = s->soundOffset < 0 || s->soundOffset >= PCE_SAMPLE ? 0 : s->soundOffset / 3 * 3;
-	s->psg.now = s->psg.now < 0 || s->psg.now > 600 ? 0 : s->psg.now;
-	s->drawn = s->drawn > PCE_LINE / 2 ? 0 : s->drawn;
-	s->colourAddress &= 0x1FF;
-	for (unsigned i = 0; i < 512; i++) {
-		s->colours[i] &= 0x1FF;
-	}
-	s->window[0] &= 0x3FF;
-	s->window[1] &= 0x3FF;
-	s->player = s->player > PCE_PLAYERS ? PCE_PLAYERS : s->player;
-	s->mouseStep &= 3;
-	s->bank &= 3;
-	pceCpuLoaded(p);
-	psgLoaded(&s->psg);
-	mixerLoaded(&s->mixer);
-	vdcLoaded(&s->vdc[0], 0);
-	vdcLoaded(&s->vdc[1], 0);
-	s->vdc[1].dot = s->vdc[0].dot;
 	if (c) {
 		memcpy(&c->s, data + sizeof h + sizeof *s, sizeof c->s);
-		cdLoaded(c);
 	}
+	tidy(p);
 	if (p->base) {
 		memoryBaseLoad(p->base, data + baseAt, size - baseAt);
 	}

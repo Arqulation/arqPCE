@@ -129,6 +129,10 @@ static void changes(bool states, uint8_t ram[2][0x2000]) {
 			size_t const size = pceLinkSave(&cable, state);
 			check("a state's size is no more than was said", size <= room, 1);
 			check("a state loads", pceLinkLoad(&cable, state, size), 1);
+			uint8_t* const again = malloc(room);
+			pceLinkSave(&cable, again);
+			check("and saved again is the same to the byte", memcmp(state, again, size), 0);
+			free(again);
 			check("one cut short doesn't", pceLinkLoad(&cable, state, 10), 0);
 		}
 		pceLinkRunFrame(&cable);

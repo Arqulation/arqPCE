@@ -270,6 +270,13 @@ int main(int argc, char** argv) {
 				fprintf(stderr, "pcerun: a state was refused\n");
 				return 1;
 			}
+			// Saved again it must be the same to the byte: netplay compares it with the other player's
+			uint8_t* const again = malloc(pceStateSize(p));
+			if (!again || pceSave(p, again) != took || memcmp(state, again, took)) {
+				fprintf(stderr, "pcerun: frame %u: a state changed when it was loaded\n", n);
+				return 1;
+			}
+			free(again);
 		}
 #ifdef PCE_TRACE
 		traceFrame(n, frames);

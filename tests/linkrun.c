@@ -130,6 +130,12 @@ int main(int argc, char** argv) {
 					printf("state refused at frame %u\n", n);
 					return 1;
 				}
+				uint8_t* const again = malloc(room + 1);
+				if (!again || pceLinkSave(&link, again) != size || memcmp(state, again, size)) {
+					printf("state changed when loaded at frame %u\n", n);
+					return 1;
+				}
+				free(again);
 			}
 			pceLinkRunFrame(&link);
 		}

@@ -168,7 +168,7 @@ void fxReset(struct Fx* f);
 void fxRunFrame(struct Fx* f);
 // Between frames
 size_t fxStateSize(void);
-void fxSave(const struct Fx* f, uint8_t* data);
+void fxSave(struct Fx* f, uint8_t* data);
 bool fxLoadState(struct Fx* f, const uint8_t* data, size_t size); // false, with nothing changed, if it's not one
 
 // --- Inside ---

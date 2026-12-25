@@ -30,29 +30,6 @@ size_t fxStateSize(void) {
 	return sizeof(struct Head) + sizeof(struct FxState) + DRIVE_SIZE + sizeof(struct Video);
 }
 
-void fxSave(const struct Fx* f, uint8_t* data) {
-	struct Head const h = { STATE_MAGIC, STATE_VERSION, sizeof(struct FxState), DRIVE_SIZE };
-	memcpy(data, &h, sizeof h);
-	data += sizeof h;
-	memcpy(data, &f->s, sizeof f->s);
-	data += sizeof f->s;
-	memcpy(data, &f->cd.s, DRIVE_SIZE);
-	data += DRIVE_SIZE;
-	struct Video v;
-	memset(&v, 0, sizeof v);
-	memcpy(v.tables, f->rainbow.tables, sizeof v.tables);
-	v.scale = f->rainbow.scale;
-	v.left = f->videoLeft;
-	v.shown = f->videoShown;
-	v.ready[0] = f->videoReady[0];
-	v.ready[1] = f->videoReady[1];
-	v.at = f->videoAt;
-	v.scroll = f->videoScroll;
-	v.line = f->videoLine;
-	memcpy(v.dots, f->video, sizeof v.dots);
-	memcpy(data, &v, sizeof v);
-}
-
 static void flag(bool* b) {
 	unsigned char c;
 	memcpy(&c, b, 1);
@@ -117,6 +94,30 @@ static void loaded(struct Fx* f) {
 	for (unsigned n = 0; n < 512; n++) {
 		fxColour(f, n);
 	}
+}
+
+void fxSave(struct Fx* f, uint8_t* data) {
+	loaded(f); // whoever loads it then goes on from the same bytes
+	struct Head const h = { STATE_MAGIC, STATE_VERSION, sizeof(struct FxState), DRIVE_SIZE };
+	memcpy(data, &h, sizeof h);
+	data += sizeof h;
+	memcpy(data, &f->s, sizeof f->s);
+	data += sizeof f->s;
+	memcpy(data, &f->cd.s, DRIVE_SIZE);
+	data += DRIVE_SIZE;
+	struct Video v;
+	memset(&v, 0, sizeof v);
+	memcpy(v.tables, f->rainbow.tables, sizeof v.tables);
+	v.scale = f->rainbow.scale;
+	v.left = f->videoLeft;
+	v.shown = f->videoShown;
+	v.ready[0] = f->videoReady[0];
+	v.ready[1] = f->videoReady[1];
+	v.at = f->videoAt;
+	v.scroll = f->videoScroll;
+	v.line = f->videoLine;
+	memcpy(v.dots, f->video, sizeof v.dots);
+	memcpy(data, &v, sizeof v);
 }
 
 bool fxLoadState(struct Fx* f, const uint8_t* data, size_t size) {
