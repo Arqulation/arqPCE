@@ -45,13 +45,20 @@ uint8_t pcePadsRead(struct Pce* p, uint8_t port) {
 	}
 	unsigned const n = p->tap ? p->s.player : 0;
 	if (port & CLR) {
-		return fixed;
+		uint8_t lines = 0;
+		if (p->link) {
+			pceLinkRead(p, p->s.cpu.clock, &lines);
+		}
+		return fixed | lines;
 	}
 	return fixed | (n < PCE_PLAYERS ? pad(p, n, port & SEL) : 0);
 }
 
 void pcePadsWrite(struct Pce* p, int32_t now, uint8_t before, uint8_t value) {
 	struct PceState* const s = &p->s;
+	if (p->link && ((before ^ value) & 3)) {
+		pceLinkWrite(p, now, value);
+	}
 	bool const clear = !(before & CLR) && (value & CLR);
 	if (clear && p->base) {
 		memoryBaseClock(p->base, value & SEL);

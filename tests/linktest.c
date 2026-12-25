@@ -1,0 +1,175 @@
+/* Copyright (c) 2026 Magnominus
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+
+// linktest: two consoles on a link cable, with cards made up for it: what each reads of the other's lines,
+// that both see a change at its own moment, and that states change nothing.
+
+#include "pce.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static uint8_t cards[2][0x2000];
+static struct Pce* p[2];
+static struct PceLink cable;
+static unsigned bad;
+
+static void check(const char* what, long got, long wanted) {
+	bool const ok = got == wanted;
+	printf("%-58s %6ld, wanted %6ld%s\n", what, got, wanted, ok ? "" : " WRONG");
+	bad += !ok;
+}
+
+static void boot(unsigned n, const uint8_t* code, size_t size) {
+	static const uint8_t first[] = {
+		0x78, 0xD4,       // SEI, CSH
+		0xA9, 0xFF, 0x53, 0x01, 0xA9, 0xF8, 0x53, 0x02, // the ports at $0000, RAM at $2000
+		0xA2, 0xFF, 0x9A, // stack
+	};
+	uint8_t* const card = cards[n];
+	memset(card, 0xEA, sizeof cards[n]);
+	memcpy(card, first, sizeof first);
+	memcpy(card + sizeof first, code, size);
+	for (unsigned i = 0; i < 5; i++) {
+		card[0x1FF6 + 2 * i] = 0x00;
+		card[0x1FF7 + 2 * i] = 0xE0;
+	}
+	if (!pceLoad(p[n], card, sizeof cards[n], PCE_PC_ENGINE)) {
+		printf("a card can't be run\n");
+		exit(1);
+	}
+}
+
+static void hold(unsigned n, uint8_t lines) {
+	uint8_t const code[] = {
+		0xA9, lines, 0x8D, 0x00, 0x10, // the lines
+		0xAD, 0x00, 0x10, 0x29, 0x03, 0x85, 0x10, // what's read, in $2010
+		0x80, 0xF7,       // BRA
+	};
+	boot(n, code, sizeof code);
+}
+
+static void lines(void) {
+	for (unsigned own = 2; own < 4; own++) {
+		for (unsigned other = 0; other < 4; other++) {
+			hold(0, (uint8_t) own);
+			hold(1, (uint8_t) other);
+			pceLink(&cable, p[0], p[1]);
+			for (unsigned i = 0; i < 3; i++) {
+				pceLinkRunFrame(&cable);
+			}
+			char what[80];
+			snprintf(what, sizeof what, "read with %u out, %u from the other", own, other);
+			check(what, p[0]->s.ram[0x10], (long) (other >> 1 | (other & own & 1) << 1));
+			pceUnlink(&cable);
+		}
+	}
+	hold(0, 3);
+	for (unsigned i = 0; i < 3; i++) {
+		pceRunFrame(p[0]);
+	}
+	check("read with 3 out and no cable", p[0]->s.ram[0x10], 0);
+}
+
+// States with bytes changed at random: refused or run, but nothing worse
+static void spoilt(void) {
+	size_t const room = pceLinkStateSize(&cable);
+	uint8_t* const good = malloc(room);
+	uint8_t* const state = malloc(room);
+	size_t const size = pceLinkSave(&cable, good);
+	uint32_t r = 1;
+	unsigned ran = 0;
+	for (unsigned i = 0; i < 400; i++) {
+		memcpy(state, good, size);
+		for (unsigned n = 0; n < 1 + i % 8; n++) {
+			r = r * 1103515245 + 12345;
+			// Half of them in the cable's own part
+			state[(r >> 8) % (i & 1 ? 96 : size)] = (uint8_t) (r >> 3);
+		}
+		if (pceLinkLoad(&cable, state, size)) {
+			pceLinkRunFrame(&cable);
+			pceLinkRunFrame(&cable);
+			ran++;
+		}
+	}
+	printf("400 spoilt states, %u of them run\n", ran);
+	check("the good one still loads", pceLinkLoad(&cable, good, size), 1);
+	free(good);
+	free(state);
+}
+
+// One raises CLR for 40 cycles and lowers it for 60, again and again; the other looks every 20 and counts
+static void changes(bool states, uint8_t ram[2][0x2000]) {
+	static const uint8_t sender[] = {
+		0xA9, 0x02, 0x8D, 0x00, 0x10, // CLR up
+		0xA0, 0x05, 0x88, 0xD0, 0xFD, // LDY, DEY, BNE: 30 less 2, and 2
+		0x62, 0xEA,       // CLA, NOP
+		0x8D, 0x00, 0x10, // down
+		0xA0, 0x07, 0x88, 0xD0, 0xFD,
+		0xE6, 0x12,       // how often, in $2012
+		0x80, 0xE8,       // BRA
+	};
+	static const uint8_t reader[] = {
+		0xA9, 0x02, 0x8D, 0x00, 0x10,
+		0xAD, 0x00, 0x10, 0x29, 0x01, // CLR alone
+		0xE8,             // INX
+		0x9D, 0x00, 0x21, // each look, in $2100 on
+		0x80, 0xF5,       // BRA
+	};
+	boot(0, reader, sizeof reader);
+	boot(1, sender, sizeof sender);
+	pceLink(&cable, p[0], p[1]);
+	size_t const room = pceLinkStateSize(&cable);
+	uint8_t* const state = malloc(room);
+	unsigned between = 0;
+	for (unsigned i = 0; i < 20; i++) {
+		if (states) {
+			size_t const size = pceLinkSave(&cable, state);
+			check("a state's size is no more than was said", size <= room, 1);
+			check("a state loads", pceLinkLoad(&cable, state, size), 1);
+			check("one cut short doesn't", pceLinkLoad(&cable, state, 10), 0);
+		}
+		pceLinkRunFrame(&cable);
+		between += p[1]->s.line >= 256 || p[1]->s.line < 14;
+	}
+	check("the second is between pictures after each of 20 frames", between, 20);
+	for (unsigned i = 0; i < 2; i++) {
+		memcpy(ram[i], p[i]->s.ram, 0x2000);
+	}
+	free(state);
+	if (states) {
+		spoilt();
+	}
+	pceUnlink(&cable);
+}
+
+int main(void) {
+	p[0] = calloc(1, sizeof *p[0]);
+	p[1] = calloc(1, sizeof *p[1]);
+	lines();
+	static uint8_t plain[2][0x2000], again[2][0x2000];
+	changes(false, plain);
+	unsigned up = 0, runs = 0, longest = 0, shortest = 256, length = 0;
+	// 256 looks in a ring; the runs that are whole
+	for (unsigned i = 0; i < 256; i++) {
+		uint8_t const now = plain[0][0x100 + i], before = plain[0][0x100 + (i + 255) % 256];
+		up += now;
+		if (now != before) {
+			if (runs && before) {
+				longest = length > longest ? length : longest;
+				shortest = length < shortest ? length : shortest;
+			}
+			runs++;
+			length = 0;
+		}
+		length++;
+	}
+	printf("%u of 256 looks found it up, in %u runs of %u to %u\n", up, runs / 2, shortest, longest);
+	check("every time it's up it's seen, for as long as it is", runs > 40 && longest - shortest <= 1, 1);
+	changes(true, again);
+	check("states change nothing", memcmp(plain, again, sizeof plain), 0);
+	printf(bad ? "%u WRONG\n" : "all right\n", bad);
+	return bad != 0;
+}

@@ -72,6 +72,7 @@ void pceSetLimit(struct Pce* p) {
 		limit = p->cd->next;
 	}
 	limit = s->cpu.timerAt < limit ? s->cpu.timerAt : limit;
+	limit = p->stopping && p->stop < limit ? p->stop : limit;
 	p->limit = s->frameDone ? INT32_MIN : limit;
 }
 
@@ -477,27 +478,12 @@ void pceSetCentredSound(struct Pce* p, bool centred) {
 	p->s.psg.centred = centred;
 }
 
-void pceRunFrame(struct Pce* p) {
+// The clock starts again from 0 at the start of the line it's in
+static void rebase(struct Pce* p) {
 	struct PceState* const s = &p->s;
-	s->frameDone = false;
-	p->soundFrames = 0;
-	s->vdc[0].pace = s->vdc[1].pace = (uint8_t) p->mode;
-	pceSetLimit(p);
-	while (!s->frameDone) {
-		pceCpuRun(p);
-		// A block transfer can leave the processor frames ahead: the lines wait there for the next ones
-		do {
-			int32_t const lineEnd = s->lineAt + PCE_LINE;
-			pceCatchUp(p, s->cpu.clock < lineEnd ? s->cpu.clock : lineEnd);
-		} while (!s->frameDone && s->cpu.clock - s->lineAt >= PCE_LINE);
-	}
-	videoFinish(p);
-
 	int32_t const end = s->lineAt;
 	takeSound(p, end);
 	s->soundOffset += end;
-
-	// The clock starts again from 0 where the frame ended
 	pceCpuRebase(p, end);
 	vdcRebase(&s->vdc[0], end);
 	vdcRebase(&s->vdc[1], end);
@@ -506,7 +492,63 @@ void pceRunFrame(struct Pce* p) {
 	}
 	s->mouseAt = s->mouseAt < INT32_MIN / 2 + end ? INT32_MIN / 2 : s->mouseAt - end;
 	s->lineAt = 0;
+	if (p->link) {
+		pceLinkRebase(p, end);
+	}
+}
+
+static void step(struct Pce* p) {
+	struct PceState* const s = &p->s;
+	pceCpuRun(p);
+	// A block transfer can leave the processor frames ahead: the lines wait there for the next ones
+	do {
+		int32_t const lineEnd = s->lineAt + PCE_LINE;
+		pceCatchUp(p, s->cpu.clock < lineEnd ? s->cpu.clock : lineEnd);
+	} while (!s->frameDone && s->cpu.clock - s->lineAt >= PCE_LINE);
+}
+
+void pceRunFrame(struct Pce* p) {
+	struct PceState* const s = &p->s;
+	s->frameDone = false;
+	p->soundFrames = 0;
+	s->vdc[0].pace = s->vdc[1].pace = (uint8_t) p->mode;
+	pceSetLimit(p);
+	while (!s->frameDone) {
+		step(p);
+	}
+	videoFinish(p);
+	rebase(p);
 	p->frameRate = PCE_CLOCK / (PCE_LINE * (s->longFrame ? 263.0 : 262.0));
+}
+
+void pceRunTo(struct Pce* p, int64_t clock) {
+	struct PceState* const s = &p->s;
+	s->vdc[0].pace = s->vdc[1].pace = (uint8_t) p->mode;
+	p->stopping = true;
+	p->stop = (int32_t) clock;
+	s->frameDone = false;
+	pceSetLimit(p);
+	while (s->cpu.clock < p->stop) {
+		step(p);
+		if (s->frameDone) {
+			videoFinish(p);
+			if (p->picture != p->scaled) {
+				// The next frame is drawn over it
+				for (unsigned y = 0; y < p->height; y++) {
+					memcpy(p->scaled + y * p->width, p->picture + y * p->pitch, p->width * sizeof *p->scaled);
+				}
+				p->picture = p->scaled;
+				p->pitch = p->width;
+			}
+			s->frameDone = false;
+			pceSetLimit(p);
+		}
+	}
+	p->stopping = false;
+}
+
+void pceEndRun(struct Pce* p) {
+	rebase(p);
 }
 
 // --- States ---

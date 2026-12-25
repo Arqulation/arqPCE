@@ -13,6 +13,7 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 set(CORE_SOURCES
 	src/pce.c
 	src/memorybase.c
+	src/link.c
 	src/cpu.c
 	src/vdc.c
 	src/video.c
@@ -79,6 +80,12 @@ target_link_libraries(pcetrace arqulators-disc m)
 add_executable(ssttest tests/ssttest.c)
 target_include_directories(ssttest PRIVATE src)
 
+# Two consoles on a link cable: any two games, and cards made up for it
+add_executable(linkrun tests/linkrun.c)
+target_link_libraries(linkrun arq_pce)
+add_executable(linktest tests/linktest.c)
+target_link_libraries(linktest arq_pce)
+
 # The controllers, read as programs read them
 add_executable(padtest tests/padtest.c)
 target_link_libraries(padtest arq_pce)
@@ -143,5 +150,6 @@ add_executable(v810test tests/v810test.c)
 endif()
 add_test(NAME fxstates COMMAND fxfuzz)
 add_test(NAME pads COMMAND padtest)
+add_test(NAME link COMMAND linktest)
 add_test(NAME chips COMMAND chiptest)
 add_test(NAME cd COMMAND cdtest)

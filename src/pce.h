@@ -97,8 +97,28 @@ struct MemoryBase {
 	uint8_t memory[PCE_MEMORY_BASE];
 };
 
+// Two consoles on a link cable (see link.c)
+#define PCE_LINK_LINES 4096
+#define PCE_LINK_AHEAD 9 // lines
+#define PCE_LINK_FAR (PCE_LINE * 263ll * 8)
+struct PceLink {
+	struct PceLinkEnd {
+		struct Pce* console;
+		int64_t base; // when its clock was 0
+		// What it put on its lines and when, from first to count, and what was there before
+		struct PceLines {
+			int64_t at;
+			uint8_t value;
+		} lines[PCE_LINK_LINES];
+		uint32_t first, count;
+		uint8_t before;
+	} end[2];
+	bool catching;
+};
+
 struct Pce {
 	struct PceState s;
+	struct PceLink* link; // or NULL
 	struct MemoryBase* base; // or NULL
 	enum PceModel model;
 	enum PceMode mode;
@@ -138,6 +158,8 @@ struct Pce {
 	uint32_t scaled[PCE_MAX_HEIGHT * PCE_MAX_WIDTH];
 	struct PsgFast psgFast;
 	int32_t limit; // the processor runs until then
+	int32_t stop;  // and not past this while it's run by pceRunTo
+	bool stopping;
 	// The last loop taken: where to, how the processor was, when, and whether anything but plain memory
 	// was read, or any was written, since
 	struct PceLoop {
@@ -164,6 +186,15 @@ void memoryBaseLoad(struct MemoryBase* m, const uint8_t* data, size_t size);
 void pceUnload(struct Pce* p);
 void pceReset(struct Pce* p);
 void pceRunFrame(struct Pce* p);
+
+// Joins two consoles, both just started or both at the end of a frame. Each then runs only by pceLinkRunFrame: a
+// frame of the first, and the second for as long, which has its last whole picture and its sound since.
+void pceLink(struct PceLink* l, struct Pce* first, struct Pce* second);
+void pceUnlink(struct PceLink* l);
+void pceLinkRunFrame(struct PceLink* l);
+size_t pceLinkStateSize(const struct PceLink* l);
+size_t pceLinkSave(const struct PceLink* l, uint8_t* data);
+bool pceLinkLoad(struct PceLink* l, const uint8_t* data, size_t size);
 // The sound generator's version: the HuC6280A of later machines doesn't click when a level changes
 void pceSetCentredSound(struct Pce* p, bool centred);
 
@@ -175,6 +206,15 @@ size_t pceSave(const struct Pce* p, uint8_t* data);
 bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size);
 
 // --- Inside ---
+
+// Runs until its clock reaches this, through the ends of frames
+void pceRunTo(struct Pce* p, int64_t clock);
+// Then takes its sound and starts its clock again from 0 at the start of the line it's in
+void pceEndRun(struct Pce* p);
+extern unsigned pceLinkReads[4];
+bool pceLinkRead(struct Pce* p, int32_t now, uint8_t* value);
+void pceLinkWrite(struct Pce* p, int32_t now, uint8_t value);
+void pceLinkRebase(struct Pce* p, int32_t by);
 
 // Brings everything but the processor up to its clock
 void pceCatchUp(struct Pce* p, int32_t now);
