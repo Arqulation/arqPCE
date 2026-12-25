@@ -55,7 +55,8 @@ void pcfxPort(unsigned port, enum PcfxPort kind, uint32_t buttons, int x, int y)
 	fx->motionY[port] = y;
 }
 
-void pcfxRun(struct PcfxFrame* frame) {
+void pcfxRun(struct PcfxFrame* frame, bool unseen) {
+	fx->unseen = unseen;
 	fxRunFrame(fx);
 	*frame = (struct PcfxFrame) { fx->picture, fx->width, fx->height, FX_WIDTH, fx->sound, fx->soundFrames };
 }

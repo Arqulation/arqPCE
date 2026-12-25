@@ -160,8 +160,20 @@ int main(int argc, char** argv) {
 				printf("%s isn't a disc\n", swapTo);
 			}
 		}
+		// With FXUNSEEN=n only every nth frame is seen, and the state after each must be as it would be
+		fx.unseen = getenv("FXUNSEEN") && frame % (unsigned) atoi(getenv("FXUNSEEN"));
 		fxRunFrame(&fx);
-		add(fx.picture, sizeof fx.picture);
+		if (getenv("FXSTATES")) {
+			static uint8_t* whole;
+			whole = whole ? whole : malloc(fxStateSize());
+			if (whole && frame % 10 == 5) {
+				fxSave(&fx, whole);
+				add(whole, fxStateSize());
+			}
+		}
+		if (!getenv("FXSTATES")) { // (a hidden frame has none)
+			add(fx.picture, sizeof fx.picture);
+		}
 		// How long the picture stays the same
 		static uint32_t before;
 		static unsigned since = 1;

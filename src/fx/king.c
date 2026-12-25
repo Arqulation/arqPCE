@@ -163,7 +163,6 @@ static void voiceStep(struct FxState* s, unsigned n) {
 
 // Every 16 lines King hands over a strip, which is shown while the next one is decoded. With the BIOS's start
 // at line 6, that puts its first strip at the top of the picture.
-#define STRIP_BYTES 0x4000
 
 static void video(struct Fx* f, unsigned line) {
 	struct FxState* const s = &f->s;
@@ -183,21 +182,52 @@ static void video(struct Fx* f, unsigned line) {
 	}
 	f->videoLeft--;
 	const uint16_t* const page = s->kram + (s->king[KING_PAGES] >> 12 & 1 ? 0x40000 : 0);
-	uint8_t bytes[STRIP_BYTES];
-	for (unsigned i = 0; i < STRIP_BYTES / 2; i++) {
+	struct FxLate* const late = &f->late[!f->videoShown];
+	uint8_t* const bytes = late->bytes;
+	for (unsigned i = 0; i < FX_STRIP / 2; i++) {
 		uint16_t const v = page[inHalf(f->videoAt, i) & 0x3FFFF];
 		bytes[2 * i] = (uint8_t) v;
 		bytes[2 * i + 1] = (uint8_t) (v >> 8);
 	}
 	uint32_t* const dots = f->video[!f->videoShown];
-	memset(dots, 0, sizeof f->video[0]);
+	late->wanted = f->rainbow.blind = f->unseen;
+	if (f->unseen) {
+		memcpy(late->tables, f->rainbow.tables, sizeof late->tables);
+		late->scale = f->rainbow.scale;
+	} else {
+		memset(dots, 0, sizeof f->video[0]);
+	}
 	f->rainbow.exact = false;
-	unsigned const used = rainbowStrip(&f->rainbow, bytes, STRIP_BYTES, dots);
+	unsigned const used = rainbowStrip(&f->rainbow, bytes, FX_STRIP, dots);
+	f->rainbow.blind = false;
 	f->videoStrips += used != 0;
 	f->videoExact += f->rainbow.exact;
 	f->videoReady[!f->videoShown] = used && f->rainbow.exact;
 	f->videoAt = inHalf(f->videoAt, (used + 1) / 2);
 	f->videoLeft = used ? f->videoLeft : 0;
+}
+
+void fxVideoWhole(struct Fx* f) {
+	struct Rainbow* const r = &f->rainbow;
+	for (unsigned n = 0; n < 2; n++) {
+		struct FxLate* const late = &f->late[n];
+		if (!late->wanted) {
+			continue;
+		}
+		late->wanted = false;
+		uint8_t tables[2][64];
+		uint8_t const scale = r->scale, unknown = r->unknown;
+		bool const exact = r->exact;
+		memcpy(tables, r->tables, sizeof tables);
+		memcpy(r->tables, late->tables, sizeof tables);
+		r->scale = late->scale;
+		memset(f->video[n], 0, sizeof f->video[n]);
+		rainbowStrip(r, late->bytes, FX_STRIP, f->video[n]);
+		memcpy(r->tables, tables, sizeof tables);
+		r->scale = scale;
+		r->unknown = unknown;
+		r->exact = exact;
+	}
 }
 
 void fxKingLine(struct Fx* f, unsigned line) {
@@ -560,16 +590,14 @@ static uint32_t rgb(uint32_t c) {
 }
 
 // "Cellophane": eighths of the colour in front and of the one behind, as registers 10 to 15 have them
-static uint32_t mix(const uint16_t* eighths, uint32_t front, uint32_t back) {
+static inline uint32_t mix(const uint16_t* eighths, uint32_t front, uint32_t back) {
 	int const fy = front >> 16 & 255, by = back >> 16 & 255;
 	int const y = ((eighths[0] >> 8 & 15) * fy + (eighths[1] >> 8 & 15) * by) >> 3;
-	int c[2];
-	for (unsigned i = 0; i < 2; i++) {
-		unsigned const at = 8 - 8 * i, by4 = 4 - 4 * i;
-		int const f = (int) (front >> at & 255) - 128, b = (int) (back >> at & 255) - 128;
-		c[i] = clip(((eighths[0] >> by4 & 15) * f + (eighths[1] >> by4 & 15) * b) / 8 + 128, 255);
-	}
-	return DIRECT | (uint32_t) (clip(y, 255) << 16 | c[0] << 8 | c[1]);
+	int const fu = (int) (front >> 8 & 255) - 128, bu = (int) (back >> 8 & 255) - 128;
+	int const fv = (int) (front & 255) - 128, bv = (int) (back & 255) - 128;
+	int const u = ((eighths[0] >> 4 & 15) * fu + (eighths[1] >> 4 & 15) * bu) / 8 + 128;
+	int const v = ((eighths[0] & 15) * fv + (eighths[1] & 15) * bv) / 8 + 128;
+	return DIRECT | (uint32_t) (clip(y, 255) << 16 | clip(u, 255) << 8 | clip(v, 255));
 }
 
 void fxColour(struct Fx* f, unsigned n) {
@@ -581,6 +609,15 @@ void fxColour(struct Fx* f, unsigned n) {
 static void over(uint32_t* restrict line, const uint32_t* restrict dots, unsigned width) {
 	for (unsigned x = 0; x < width; x++) {
 		line[x] = dots[x] == CLEAR ? line[x] : dots[x];
+	}
+}
+
+static void mixOver(uint32_t* restrict line, const uint32_t* restrict dots, unsigned width, const uint16_t* of) {
+	uint16_t const eighths[2] = { of[0], of[1] };
+	for (unsigned x = 0; x < width; x++) {
+		uint32_t const c = dots[x], both = mix(eighths, c, line[x]);
+		uint32_t const in = c & SOLID ? c : both;
+		line[x] = c == CLEAR ? line[x] : in;
 	}
 }
 
@@ -608,6 +645,14 @@ static bool display(const struct Vdc* v, unsigned width, unsigned dot, uint16_t*
 // The layers, as the cellophane register has them. The HuC6270s' backgrounds and sprites are one picture to
 // them, so a dot of either hides the other's.
 enum { LAYER_TILES, LAYER_SPRITES, LAYER_KING, LAYER_VIDEO = LAYER_KING + 4, LAYERS };
+
+// A dot of video, unless its Y, U and V are all in the ranges that are see-through
+static inline uint32_t keyed(const uint16_t* key, uint32_t c) {
+	uint32_t const y = c >> 16 & 255, u = c >> 8 & 255, v = c & 255;
+	uint32_t const in = (uint32_t) (y <= key[0] >> 8) & (uint32_t) (y >= (key[0] & 255u)) & (uint32_t) (u <= key[1] >> 8) &
+		(uint32_t) (u >= (key[1] & 255u)) & (uint32_t) (v <= key[2] >> 8) & (uint32_t) (v >= (key[2] & 255u));
+	return in ? CLEAR : DIRECT | c;
+}
 
 void fxDrawLine(struct Fx* f, unsigned row) {
 	struct FxState* const s = &f->s;
@@ -653,23 +698,32 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 		const uint32_t* const dots = f->video[f->videoShown] + strip * RAINBOW_WIDTH;
 		const uint16_t* const key = s->mixer + 10; // the most and the least Y, U and V of what's see-through
 		on[LAYER_VIDEO] = true;
-		for (unsigned x = 0; x < width; x++) {
-			uint32_t const c = x < RAINBOW_WIDTH ? dots[(x + f->videoScroll) & (RAINBOW_WIDTH - 1)] : CLEAR;
-			if (c != CLEAR && c & RAINBOW_COLOUR) {
+		uint32_t* const out = layer[LAYER_VIDEO];
+		unsigned const from = f->videoScroll & (RAINBOW_WIDTH - 1), across = width < RAINBOW_WIDTH ? width : RAINBOW_WIDTH;
+		memcpy(out, dots + from, (RAINBOW_WIDTH - from) * sizeof *out);
+		memcpy(out + RAINBOW_WIDTH - from, dots, from * sizeof *out);
+		uint32_t some = 0;
+		for (unsigned x = 0; x < across; x++) {
+			some |= out[x];
+		}
+		if (some & RAINBOW_COLOUR) {
+			for (unsigned x = 0; x < across; x++) {
 				// Colour 0 is taken to be see-through, as in King's backgrounds: the BIOS puts a maker's logo on a wall
-				unsigned const n = c & 127;
-				layer[LAYER_VIDEO][x] = n ? f->yuv[(n + (s->mixer[7] & 255) * 2) & 511] : CLEAR;
-				continue;
-			}
-			bool hidden = c == CLEAR;
-			if (!hidden) {
-				hidden = true;
-				for (unsigned i = 0; i < 3; i++) {
-					unsigned const v = c >> (16 - 8 * i) & 255;
-					hidden &= v <= key[i] >> 8 && v >= (key[i] & 255u);
+				unsigned const n = out[x] & 127;
+				if (out[x] & RAINBOW_COLOUR) {
+					out[x] = n ? f->yuv[(n + (s->mixer[7] & 255) * 2) & 511] : CLEAR;
+				} else {
+					out[x] = keyed(key, out[x]);
 				}
 			}
-			layer[LAYER_VIDEO][x] = hidden ? CLEAR : DIRECT | c;
+		} else {
+			uint16_t const range[3] = { key[0], key[1], key[2] };
+			for (unsigned x = 0; x < across; x++) {
+				out[x] = keyed(range, out[x]);
+			}
+		}
+		for (unsigned x = across; x < width; x++) {
+			out[x] = CLEAR;
 		}
 	}
 
@@ -694,14 +748,7 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 				over(line, layer[n], width);
 				continue;
 			}
-			const uint16_t* const eighths = s->mixer + 14 + 2 * set;
-			for (unsigned x = 0; x < width; x++) {
-				uint32_t const c = layer[n][x];
-				if (c == CLEAR) {
-					continue;
-				}
-				line[x] = c & SOLID ? c : mix(eighths, c, line[x]);
-			}
+			mixOver(line, layer[n], width, s->mixer + 14 + 2 * set);
 		}
 	}
 	// In front, the constant colour is mixed with all of it, by the first two eighths: a game's fades

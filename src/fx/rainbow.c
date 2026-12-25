@@ -263,13 +263,15 @@ static bool square(const struct Rainbow* r, struct Bits* b, bool colour, int* le
 			rows |= 1u << (at >> 3);
 		}
 	}
-	transform(in, rows ? rows | 1 : 0, out);
+	if (!r->blind) {
+		transform(in, rows ? rows | 1 : 0, out);
+	}
 	return true;
 }
 
 // The other kinds of strip, F0 to F3, are runs of 16, 32, 64 or 128 colours, along each line and on into the
 // next. A byte is a colour and, in the bits below it, how many dots; with none, the next byte is one less.
-static bool runs(const uint8_t* p, unsigned at, unsigned end, unsigned kind, uint32_t* dots) {
+static bool runs(const uint8_t* p, unsigned at, unsigned end, unsigned kind, bool blind, uint32_t* dots) {
 	unsigned const bits = 4 - kind;
 	unsigned n = 0;
 	while (at < end) {
@@ -283,10 +285,12 @@ static bool runs(const uint8_t* p, unsigned at, unsigned end, unsigned kind, uin
 			many = p[at] + 1u;
 			at += p[at] == 0xFF ? 2 : 1;
 		}
-		for (; many && n < STRIP_DOTS; many--) {
-			dots[n++] = RAINBOW_COLOUR | (uint32_t) v >> bits;
+		unsigned const fit = many < STRIP_DOTS - n ? many : STRIP_DOTS - n;
+		for (unsigned i = 0; !blind && i < fit; i++) {
+			dots[n + i] = RAINBOW_COLOUR | (uint32_t) v >> bits;
 		}
-		if (many) {
+		n += fit;
+		if (fit < many) {
 			return false;
 		}
 	}
@@ -311,7 +315,7 @@ unsigned rainbowStrip(struct Rainbow* r, const uint8_t* p, unsigned size, uint32
 		return 0;
 	}
 	if (kind < 0xF4) {
-		r->exact = runs(p, at, end, kind & 3, dots);
+		r->exact = runs(p, at, end, kind & 3, r->blind, dots);
 		return end;
 	}
 	if (kind != 0xFF && kind != 0xF8) {
@@ -342,7 +346,7 @@ unsigned rainbowStrip(struct Rainbow* r, const uint8_t* p, unsigned size, uint32
 				return end;
 			}
 			b.count -= (code >> 12) + 1;
-			for (unsigned y = 0; y < 16; y++) {
+			for (unsigned y = 0; !r->blind && y < 16; y++) {
 				for (unsigned x = 0; x < many * 16; x++) {
 					dots[y * RAINBOW_WIDTH + block * 16 + x] = RAINBOW_COLOUR;
 				}
@@ -356,7 +360,7 @@ unsigned rainbowStrip(struct Rainbow* r, const uint8_t* p, unsigned size, uint32
 				return end;
 			}
 		}
-		for (unsigned y = 0; y < 16; y++) {
+		for (unsigned y = 0; !r->blind && y < 16; y++) {
 			for (unsigned x = 0; x < 16; x++) {
 				unsigned const c = (y >> 1) * 8 + (x >> 1);
 				dots[y * RAINBOW_WIDTH + block * 16 + x] =

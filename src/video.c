@@ -123,6 +123,10 @@ void videoDraw(struct Pce* p, int32_t now) {
 	if (to <= s->drawn) {
 		return;
 	}
+	if (p->unseen) {
+		s->drawn = (uint16_t) to;
+		return;
+	}
 	uint16_t dots[PCE_LINE / 2 + 4];
 	unsigned const from = s->drawn, count = (unsigned) to - from;
 	if (from == 0 && to == length && p->model != PCE_SUPERGRAFX && vdcShown(v) && vdcPlain(v)) {
@@ -231,7 +235,7 @@ void videoFinish(struct Pce* p) {
 	p->width = (unsigned) (right - left);
 	p->pitch = PCE_MAX_WIDTH;
 	p->picture = p->scaled;
-	for (unsigned y = top; y < bottom; y++) {
+	for (unsigned y = top; y < bottom && !p->unseen; y++) {
 		uint32_t* const out = p->scaled + (y - top) * PCE_MAX_WIDTH;
 		const uint32_t* const in = p->dots[y];
 		uint8_t const d = p->rows[y].dot;

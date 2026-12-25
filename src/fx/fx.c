@@ -442,7 +442,7 @@ static void lineTo(struct Fx* f, int32_t now) {
 	struct FxState* const s = &f->s;
 	while (now - s->lineAt >= FX_LINE) {
 		happen(s, s->lineAt + FX_LINE);
-		if (s->line >= TOP && s->line < TOP + FX_HEIGHT) {
+		if (s->line >= TOP && s->line < TOP + FX_HEIGHT && !f->unseen) {
 			fxDrawLine(f, s->line - TOP);
 		}
 		s->lineAt += FX_LINE;
@@ -483,6 +483,7 @@ void fxRunFrame(struct Fx* f) {
 		}
 		catchUp(f);
 	}
+	fxVideoWhole(f);
 	f->height = FX_HEIGHT;
 	// The clock starts again from 0 where the frame ended
 	int32_t const end = s->lineAt;

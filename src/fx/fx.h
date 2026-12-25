@@ -47,12 +47,14 @@ enum { FX_IRQ_3D, FX_IRQ_VDC_B, FX_IRQ_KING, FX_IRQ_VDC_A, FX_IRQ_PAD, FX_IRQ_EX
 
 // The HuC6271's decoder: its code tables, and what a picture's first strip sets for the rest
 #define RAINBOW_WIDTH 256
+#define FX_STRIP 0x4000 // the most bytes that are looked at for one
 #define RAINBOW_COLOUR 0x1000000u
 struct Rainbow {
 	uint16_t codes[2][4096];
 	uint8_t tables[2][64], scale;
 	uint8_t unknown; // the last kind of strip it doesn't know
 	bool exact;      // the last strip's codes ended where it does
+	bool blind;      // the codes are only read past, and no dots made
 };
 void rainbowPowerOn(struct Rainbow* r);
 unsigned rainbowStrip(struct Rainbow* r, const uint8_t* p, unsigned size, uint32_t* dots);
@@ -138,6 +140,14 @@ struct Fx {
 	uint8_t videoLeft, videoShown;
 	bool videoReady[2];
 	int videoLine; // where the shown strip started
+	// Nobody will see this frame: a frontend runs one ahead of what it shows. It has no picture made, and its strips
+	// are only read past; what's needed to make the last two whole afterwards is kept.
+	bool unseen;
+	struct FxLate {
+		bool wanted;
+		uint8_t tables[2][64], scale;
+		uint8_t bytes[FX_STRIP];
+	} late[2];
 	unsigned videoStrips, videoExact; // how many there were, and how many decoded whole, for the tests
 	uint32_t picture[FX_HEIGHT * FX_WIDTH];
 	unsigned width, height;
@@ -174,6 +184,7 @@ bool fxLoadState(struct Fx* f, const uint8_t* data, size_t size); // false, with
 // --- Inside ---
 
 void fxDrawLine(struct Fx* f, unsigned row);
+void fxVideoWhole(struct Fx* f); // makes the strips that an unseen frame left
 void fxColour(struct Fx* f, unsigned n);
 uint32_t fxKingRead(struct Fx* f, unsigned a, bool wide);
 void fxDriveReset(struct Fx* f);

@@ -137,6 +137,7 @@ struct Pce {
 
 	// How the picture is shown: everything a television's tube could show, or only the display
 	bool overscan;
+	bool unseen; // nobody will see this frame (a frontend runs one ahead of what it shows): no picture is made
 
 	// The last frame: 0RGB8888, pitch pixels a row
 	const uint32_t* picture;

@@ -30,7 +30,7 @@ void pcfxReset(void);
 // buttons as the pad sends them: I to VI, Select, Run, up, right, down, left, then the switches in bits 12 and 14.
 // A mouse has its two in bits 16 and 17.
 void pcfxPort(unsigned port, enum PcfxPort kind, uint32_t buttons, int x, int y);
-void pcfxRun(struct PcfxFrame* frame);
+void pcfxRun(struct PcfxFrame* frame, bool unseen); // unseen: no picture is made
 size_t pcfxStateSize(void);
 void pcfxSave(uint8_t* data);
 bool pcfxLoadState(const uint8_t* data, size_t size);

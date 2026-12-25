@@ -541,6 +541,14 @@ void retro_reset(void) {
 	}
 }
 
+// Whether the frontend shows nothing of this frame, as with those that run-ahead goes through first
+static bool unseen(void) {
+	int enabled = RETRO_AV_ENABLE_VIDEO;
+	bool dupe = false;
+	return environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &enabled) && !(enabled & RETRO_AV_ENABLE_VIDEO) &&
+		environ_cb(RETRO_ENVIRONMENT_GET_CAN_DUPE, &dupe) && dupe;
+}
+
 void retro_run(void) {
 	bool updated = false;
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated) {
@@ -550,7 +558,8 @@ void retro_run(void) {
 	readControllers();
 	if (isFx) {
 		unsigned const width = fxFrame.width, height = fxFrame.height;
-		pcfxRun(&fxFrame);
+		bool const hidden = unseen();
+		pcfxRun(&fxFrame, hidden);
 		if (fxFrame.width != width || fxFrame.height != height) {
 			struct retro_game_geometry g = geometryNow();
 			environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &g);
@@ -558,15 +567,17 @@ void retro_run(void) {
 		if (fxFrame.soundFrames) {
 			audio_batch_cb(fxFrame.sound, fxFrame.soundFrames);
 		}
-		video_cb(fxFrame.picture, fxFrame.width, fxFrame.height, fxFrame.pitch * sizeof(uint32_t));
+		video_cb(hidden ? NULL : fxFrame.picture, fxFrame.width, fxFrame.height, fxFrame.pitch * sizeof(uint32_t));
 		return;
 	}
 	if (second) {
+		pce.unseen = false;
 		runTogether();
 		return;
 	}
 	unsigned const width = pce.width, height = pce.height;
 	double const aspect = pce.aspect;
+	pce.unseen = unseen();
 	pceRunFrame(&pce);
 	if (pce.width != width || pce.height != height || pce.aspect != aspect) {
 		struct retro_game_geometry g = geometryNow();
@@ -575,7 +586,7 @@ void retro_run(void) {
 	if (pce.soundFrames) {
 		audio_batch_cb(pce.sound, pce.soundFrames);
 	}
-	video_cb(pce.picture, pce.width, pce.height, pce.pitch * sizeof(uint32_t));
+	video_cb(pce.unseen ? NULL : pce.picture, pce.width, pce.height, pce.pitch * sizeof(uint32_t));
 }
 
 // --- Loading ---
