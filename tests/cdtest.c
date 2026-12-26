@@ -230,6 +230,29 @@ static void commands(void) {
 	check("why", sense(), 0x0B);
 }
 
+// A program that lets go of the last command byte's ACK only once the drive is long at the read
+static void slowAcknowledge(void) {
+	start(&disc, PCE_CD_PLAIN);
+	ready();
+	uint8_t const read[6] = { 0x08, 0, DATA_AT >> 8, DATA_AT & 255, 1 };
+	put(1, 0x81);
+	put(0, 0x81);
+	for (unsigned i = 0; i < 6; i++) {
+		waitFor(0xD0);
+		put(1, read[i]);
+		if (i < 5) {
+			handshake();
+		}
+	}
+	put(2, 0x80);
+	frame();
+	frame();
+	put(2, 0);
+	uint8_t b[2];
+	answer(b, 2);
+	check("ACK held into the read: its first two bytes", b[0] << 8 | b[1], dataByte(DATA_AT, 0) << 8 | dataByte(DATA_AT, 1));
+}
+
 static void data(void) {
 	start(&disc, PCE_CD_PLAIN);
 	ready();
@@ -597,6 +620,7 @@ int main(void) {
 	}
 	commands();
 	data();
+	slowAcknowledge();
 	voice();
 	steadyVoice();
 	music();

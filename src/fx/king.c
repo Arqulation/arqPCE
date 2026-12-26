@@ -131,9 +131,10 @@ static void voiceStart(struct FxState* s, unsigned n) {
 }
 
 static void voiceEvent(struct FxState* s, unsigned n, unsigned what) {
-	// what is 0 for its end and 1 for the address between, whose interrupts are bits 1 and 2
+	// what is 0 for its end and 1 for the address between, whose interrupts are bits 1 and 2. The status has them
+	// without: a game with both off waits there for a voice to end.
+	s->voiceEvents |= (uint8_t) (1u << (2 * n + what));
 	if (s->king[KING_VOICE + n] >> (1 + what) & 1) {
-		s->voiceEvents |= (uint8_t) (1u << (2 * n + what));
 		s->kingEvents |= EVENT_VOICE;
 	}
 }
@@ -654,6 +655,15 @@ static inline uint32_t keyed(const uint16_t* key, uint32_t c) {
 	return in ? CLEAR : DIRECT | c;
 }
 
+// King's backgrounds and the video are 256 dots across the picture whatever the HuC6270s are at: theirs take four ticks,
+// and in a picture of 341 the displays' take three. A maker's logo is only in the middle that way.
+#define KING_WIDTH 256
+static void widen(uint32_t* dots) {
+	for (unsigned x = FX_WIDTH; x-- > 0;) {
+		dots[x] = dots[x * 3 / 4];
+	}
+}
+
 void fxDrawLine(struct Fx* f, unsigned row) {
 	struct FxState* const s = &f->s;
 	uint16_t const mode = s->mixer[0], cellophane = s->mixer[14];
@@ -672,6 +682,16 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 			uint16_t const a = two[x] & 15 ? two[x] : one[x], shown = a & 15 ? a : 0;
 			dots[x] = shown;
 			some |= shown;
+		}
+		for (unsigned x = 0; any && mode & 0x40 && x < width; x++) {
+			if (two[x] & 0x80 && !((one[x] | two[x]) & VDC_SPRITE)) {
+				// 256 colours for a background, the upper four bits from the first display again. It's the second's
+				// palette number that asks for them, with its top bit: a game has its status line in 16 beside it.
+				dots[x] = (uint16_t) ((one[x] & 15) << 4 | (two[x] & 15));
+				some |= dots[x];
+			} else if (one[x] & VDC_SPRITE && !(two[x] & VDC_SPRITE) && two[x] & 0x80) {
+				dots[x] = one[x]; // a sprite of the first display's isn't hidden by half a background
+			}
 		}
 		for (unsigned x = 0; some && mode & 0x80 && x < width; x++) {
 			if (one[x] & two[x] & VDC_SPRITE && one[x] & 15 && two[x] & 15) {
@@ -697,7 +717,10 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 	for (unsigned n = 0; n < 4; n++) {
 		if (mode >> (10 + n) & 1 && s->king[KING_ORDER] >> 3 * n & 7) {
 			uint32_t* const dots = layer[LAYER_KING + n];
-			on[LAYER_KING + n] = background(s, f->yuv, n, row, width, dots);
+			on[LAYER_KING + n] = background(s, f->yuv, n, row, KING_WIDTH, dots);
+			if (on[LAYER_KING + n] && width > KING_WIDTH) {
+				widen(dots);
+			}
 		}
 	}
 
@@ -707,7 +730,7 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 		const uint16_t* const key = s->mixer + 10; // the most and the least Y, U and V of what's see-through
 		on[LAYER_VIDEO] = true;
 		uint32_t* const out = layer[LAYER_VIDEO];
-		unsigned const from = f->videoScroll & (RAINBOW_WIDTH - 1), across = width < RAINBOW_WIDTH ? width : RAINBOW_WIDTH;
+		unsigned const from = f->videoScroll & (RAINBOW_WIDTH - 1), across = RAINBOW_WIDTH;
 		memcpy(out, dots + from, (RAINBOW_WIDTH - from) * sizeof *out);
 		memcpy(out + RAINBOW_WIDTH - from, dots, from * sizeof *out);
 		uint32_t some = 0;
@@ -730,8 +753,8 @@ void fxDrawLine(struct Fx* f, unsigned row) {
 				out[x] = keyed(range, out[x]);
 			}
 		}
-		for (unsigned x = across; x < width; x++) {
-			out[x] = CLEAR;
+		if (width > KING_WIDTH) {
+			widen(out);
 		}
 	}
 

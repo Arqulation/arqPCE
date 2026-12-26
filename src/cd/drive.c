@@ -425,9 +425,7 @@ static void read(struct Cd* c, int32_t now, int32_t lba, int32_t count) {
 		s->headAt = now + sector;
 	}
 	s->wanted = lba;
-	s->phase = CD_DATA_IN;
-	s->request = false;
-	s->at = 0;
+	enter(s, CD_DATA_IN, CD_NEVER); // (the command's last ACK, if it's still there, isn't for the data)
 	nextSector(c, now);
 }
 
@@ -629,6 +627,7 @@ static bool runStandard(struct Cd* c, int32_t now) {
 	case 0x12:
 		replyLong(c, now, 36, b[4]);
 		return true;
+	case 0x01: // back to the start: a game stops for good if it's refused
 	case 0x1B: // start or stop
 	case 0x1E: // keep the tray shut
 	case 0x2B: // seek

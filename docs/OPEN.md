@@ -112,9 +112,17 @@ network is slower Together is the better choice: both consoles run on each devic
 - The PC-FX's raster counter: that line 0 is where the vertical sync starts is inferred. The usual 240-line picture then
   ends on line 262, and the BIOS's file maintenance, whose 256 lines the sync cuts short, only shows its windows if the
   vertical blank comes on lines 262 to 21.
-- The PC-FX's 256-colour mode: a document has bit 6 of the mixer's register 0 give it to the HuC6270s' backgrounds and bit
-  7 to their sprites. Bit 7 does. With bit 6 set two games' backgrounds are right in 16 colours and wrong in 256, one of
-  them with the second display's off, so it does nothing here.
+- The PC-FX's 256-colour mode: bit 6 of the mixer's register 0 gives it to the HuC6270s' backgrounds, and bit 7 to their
+  sprites. A background's dot is in 256 colours only where the second display's palette number has its top bit; the first
+  display then has the upper four bits. That's from the games: four have pictures that need it, all with that bit, and
+  one keeps its status line, in palette 0 of both, in 16 colours beside them. What it does when one display's background
+  is off isn't known. Sprites don't look at the bit here, only at whether both displays have one there.
+- King's backgrounds and the video are 256 dots across the whole picture, also when the HuC6270s have 341. That's from
+  two games and a magazine's disc in that mode, whose borders and logos are only in the right place so. Which of two
+  dots shows where one of the finer ones is across both isn't known.
+- King's voices: the status at 53 has a voice's end whether or not its interrupt is on. One game leaves them off and
+  waits for it.
+- Drive command 01, back to the start, does nothing but succeed. One game sends it and stops for good if it's refused.
 - King's registers, where a document and the games differ: the pages at 0F are bits 0, 4, 8 and 12 (the drive's,
   the backgrounds', the voices' and the video's: in five games those last two differ, and the video is always where
   bit 12 says), and the addresses of backgrounds 2 and 3 are at 28 to 2B.
