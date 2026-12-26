@@ -26,8 +26,13 @@ enum {
 // last byte, and gives the read up if an interrupt of its own lasted longer.
 #define NEXT_SECTOR CD_MS(1)
 #define THINKS CD_US(300)        // before it answers a command
-#define SECTOR_FIFTHS 1431818    // five sectors' time: 75 a second
+#define SECTOR_FIFTHS 1431818    // five sectors' time at single speed: 75 a second
 #define SPIN_UP CD_MS(1800)
+
+// How many sectors go by in five of those times. The PC-FX's drive is double speed.
+static int32_t inFifths(const struct Cd* c) {
+	return (c->standard ? 10 : 5) * (c->quick ? 4 : 1);
+}
 
 static void step(struct CdState* s, int32_t at, enum Step what) {
 	s->stepAt = at;
@@ -96,7 +101,7 @@ static int32_t seekTime(const struct Cd* c, int32_t from, int32_t to) {
 	int32_t const away = to - from;
 	int32_t time;
 	if (away >= 0 && away < 8) {
-		time = away * (SECTOR_FIFTHS / 5); // it's coming by
+		time = away * (SECTOR_FIFTHS / (c->standard ? 10 : 5)); // it's coming by
 	} else {
 		int32_t const across = radius(to) - radius(from);
 		int32_t const um = across < 0 ? -across : across;
@@ -211,7 +216,7 @@ static void nextSector(struct Cd* c, int32_t now) {
 	ask(s, now + (c->standard ? CD_US(20) : NEXT_SECTOR));
 	// The buffer has room again
 	if (s->headAt == CD_NEVER && s->ahead - s->wanted < CD_AHEAD && s->ahead < c->disc.end) {
-		s->headAt = now + SECTOR_FIFTHS / (c->quick ? 20 : 5);
+		s->headAt = now + SECTOR_FIFTHS / inFifths(c);
 	}
 }
 
@@ -434,7 +439,7 @@ static void read(struct Cd* c, int32_t now, int32_t lba, int32_t count) {
 	silence(s);
 	s->reading = true;
 	s->left = count;
-	int32_t const sector = SECTOR_FIFTHS / (c->quick ? 20 : 5);
+	int32_t const sector = SECTOR_FIFTHS / inFifths(c);
 	if (played || lba < s->start || lba > s->ahead || lba < s->ahead - CD_AHEAD) {
 		int32_t const from = s->head;
 		s->start = s->ahead = s->head = lba;
@@ -907,7 +912,7 @@ void driveEvent(struct Cd* c, int32_t now) {
 		bool const waited = s->reading && s->wanted == s->ahead;
 		s->ahead++;
 		s->head = s->ahead;
-		int32_t const parts = c->quick ? 20 : 5;
+		int32_t const parts = inFifths(c);
 		int32_t const whole = SECTOR_FIFTHS + s->headRest;
 		s->headRest = (uint8_t) (whole % parts);
 		s->headAt = now + whole / parts;
@@ -963,5 +968,5 @@ void driveLoaded(struct Cd* c) {
 	inRange(&s->playFrom, 0, end);
 	inRange(&s->playTo, 0, end);
 	s->playMode &= 3;
-	s->headRest = s->headRest < 20 ? s->headRest : 0;
+	s->headRest = s->headRest < inFifths(c) ? s->headRest : 0;
 }

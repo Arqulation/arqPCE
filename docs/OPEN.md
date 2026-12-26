@@ -125,6 +125,8 @@ network is slower Together is the better choice: both consoles run on each devic
 - A sector is read as data if it starts with a data sector's sync pattern, whatever the contents call its track. A
   magazine's disc has two programs in tracks that are down as audio, and its menu starts one of them. That the PC Engine's
   own drive does the same is assumed.
+- The PC-FX's drive reads at double speed, 150 sectors a second, always: what programs send with command 15 is all 0. A
+  game's film needs about 94, and shows pictures before they've arrived at 75.
 - How long the PC-FX's head takes to move isn't known: 0.16 s and up to 0.43 more across the whole disc, from what
   double-speed drives of 1994 took on average, 0.3 s. A game gives a limit: it reads 30 sectors from near the start with
   the head 24 mm away, and if that takes over 2.5 s its next read finds the first unfinished and it waits for ever.
@@ -143,9 +145,9 @@ network is slower Together is the better choice: both consoles run on each devic
 - King's copies from the drive go round within a half of a page: a game's film goes on from there. The video's fetches
   are taken to do the same. So does a background's picture: a game has one as big as a half that starts 0x2000 in.
   Whether the voices' do isn't known; they cross into the other half here.
-- A turned 16-colour picture without a table takes the second 16 colours after where the mixer's register 5 says. That's
-  from the one game that has such a picture, whose field is only right so. Six games with one that isn't turned take the
-  first 16. What picks them isn't known, nor what 4 colours would do.
+- The V810's bit strings: a move of a whole word doesn't read the word it goes to. A game moves its colours to the
+  mixer's port that way, whose address goes on with a read too, and they're only right without one. Whether the others,
+  and the parts of words at the ends, read once or more isn't known.
 - King's line interrupt ends when its status is read. A document has it end when the interrupt is turned off and on
   again, but a game turns it on with a handler that only reads the status, and would never leave that handler.
 - The PC-FX's sound: how loud the tones, voices and music are against each other, that the levels of 0 to 63 are
