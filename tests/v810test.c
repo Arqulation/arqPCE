@@ -14,6 +14,7 @@ struct Machine {
 	uint8_t memory[0x10000];
 	uint32_t port, portAt;
 	unsigned misses;
+	unsigned words; // read
 };
 
 // The top of the address space is the end of the memory
@@ -30,7 +31,7 @@ static void out(struct Machine* m, uint32_t a, uint32_t v) { m->portAt = a; m->p
 #define V810_FETCH(m, c, a) ld16(m, a)
 #define V810_LD8(m, c, a) ld8(m, a)
 #define V810_LD16(m, c, a) ld16(m, a)
-#define V810_LD32(m, c, a) ld32(m, a)
+#define V810_LD32(m, c, a) ((m)->words++, ld32(m, a))
 #define V810_ST8(m, c, a, v) st8(m, a, v)
 #define V810_ST16(m, c, a, v) st16(m, a, v)
 #define V810_ST32(m, c, a, v) st32(m, a, v)
@@ -408,6 +409,18 @@ static void bitStrings(void) {
 		}
 		check("it ends", cpu.pc, 0x1002);
 	}
+	// A move of whole words only reads where it's from: what it's to may be a port that a read changes
+	start();
+	cpu.r[30] = 0x2000;
+	cpu.r[29] = 0x2080;
+	cpu.r[28] = 8 * 32;
+	cpu.r[27] = cpu.r[26] = 0;
+	op1(0x1F, 11, 0);
+	machine.words = 0;
+	while (cpu.pc == 0x1000 && machine.words < 100) {
+		step();
+	}
+	check("the words a move of eight reads", machine.words, 8);
 }
 
 static uint32_t bits(float f) {

@@ -353,7 +353,9 @@ static __attribute__((noinline)) void V810_NAME(BitString)(V810_BUS* m, struct V
 			s |= V810_LD32(m, c, r[30] + 4) << (32 - r[27]);
 		}
 		uint32_t const mask = (count == 32 ? 0xFFFFFFFF : (1u << count) - 1) << r[26];
-		uint32_t const d = V810_LD32(m, c, r[29]);
+		// A whole word that's only moved doesn't need what was there: a game moves its colours to the mixer's port, whose
+		// address goes on with each read too
+		uint32_t const d = (op & 3) == 3 && count == 32 ? 0 : V810_LD32(m, c, r[29]);
 		s <<= r[26];
 		s ^= op & 4 ? 0xFFFFFFFF : 0;
 		uint32_t v;
