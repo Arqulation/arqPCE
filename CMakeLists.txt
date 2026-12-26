@@ -27,7 +27,7 @@ set(CORE_SOURCES
 	src/snd/msm5205.c
 )
 # The PC-FX
-set(FX_SOURCES src/fx/fx.c src/fx/jit.c src/fx/jit-a64.c src/fx/king.c src/fx/rainbow.c src/fx/sound.c src/fx/state.c src/fx/vdc.c)
+set(FX_SOURCES src/fx/fx.c src/fx/jit.c src/fx/king.c src/fx/rainbow.c src/fx/sound.c src/fx/state.c src/fx/vdc.c)
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 	include(CheckCSourceCompiles)
@@ -51,7 +51,7 @@ add_subdirectory(arqulators)
 
 add_library(arq_pce STATIC ${CORE_SOURCES} ${FX_SOURCES})
 target_include_directories(arq_pce PUBLIC src)
-target_link_libraries(arq_pce PUBLIC m)
+target_link_libraries(arq_pce PUBLIC m arqulators-v810)
 target_compile_options(arq_pce PRIVATE -O3 -falign-functions=64)
 include(CheckIPOSupported)
 check_ipo_supported(RESULT ipo)
@@ -149,10 +149,6 @@ add_executable(rainbowtest tests/rainbowtest.c)
 target_include_directories(rainbowtest PRIVATE src libretro)
 target_link_libraries(rainbowtest arq_pce arqulators-disc)
 add_test(NAME rainbow COMMAND rainbowtest)
-add_executable(v810test tests/v810test.c)
-	target_include_directories(v810test PRIVATE src)
-	target_link_libraries(v810test m)
-	add_test(NAME v810 COMMAND v810test)
 endif()
 add_test(NAME fxstates COMMAND fxfuzz)
 add_test(NAME fxjit COMMAND jittest)

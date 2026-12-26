@@ -4,7 +4,7 @@
 #pragma once
 
 #include "../cd/cd.h"
-#include "../cpu/v810.h"
+#include "v810.h"
 #include "../snd/huc6280psg.h"
 
 // Its HuC6270s have twice the memory that a PC Engine's has, so they are built apart (fx/vdc.c), by other names
@@ -36,6 +36,7 @@
 #define FX_WIDTH 341
 #define FX_HEIGHT 240
 #define FX_RAM 0x200000
+#define FX_MISS 3 // clocks for a word of program that the cache has not: a guess
 #define FX_BIOS 0x100000
 #define FX_BACKUP 0x8000
 #define FX_CARD 0x20000 // the external backup memory

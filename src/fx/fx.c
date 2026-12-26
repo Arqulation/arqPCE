@@ -329,7 +329,7 @@ static void slowWrite(struct Fx* f, uint32_t a, uint32_t v, unsigned size) {
 // The recompiler, of a store over what may be program
 static inline void told(struct Fx* f, uint32_t a, unsigned size) {
 #if FX_JIT
-	if (f->jit && jitMap(f)[a >> JIT_PAGE]) {
+	if (f->jit && jitMap(f)[a >> V810JIT_PAGE]) {
 		jitWritten(f, a, size);
 	}
 #else
@@ -380,7 +380,7 @@ ACCESS(32, uint32_t)
 #define V810_OUT8(m, c, a, v) portWrite(m, a, (v) & 0xFF, false)
 #define V810_OUT16(m, c, a, v) portWrite(m, a, (v) & 0xFFFF, false)
 #define V810_OUT32(m, c, a, v) portWrite(m, a, v, true)
-#define V810_MISS(m, c, a) 3 // a guess
+#define V810_MISS(m, c, a) FX_MISS
 #define V810_AGAIN(m, c, from) again(m, c, from)
 
 // Most of a frame can go by in a loop that waits for an interrupt or the drive. When one comes back to its branch
@@ -416,29 +416,29 @@ static inline void again(struct Fx* f, struct V810* c, uint32_t from) {
 	memcpy(l->r, c->r, sizeof l->r);
 }
 
-#include "../cpu/v810.inc"
+#include "v810.inc"
 
 // --- For compiled code ---
 
 #if FX_JIT
 uint32_t fxJitLoad(struct Fx* f, unsigned kind, uint32_t a) {
 	switch (kind) {
-	case ACC_S8: return (uint32_t) (int32_t) (int8_t) ld8(f, a);
-	case ACC_S16: return (uint32_t) (int32_t) (int16_t) ld16(f, a & ~1u);
-	case ACC_32: return ld32(f, a & ~3u);
-	case ACC_IN8: return portRead(f, a, false) & 0xFF;
-	case ACC_IN16: return portRead(f, a & ~1u, false) & 0xFFFF;
+	case V810JIT_S8: return (uint32_t) (int32_t) (int8_t) ld8(f, a);
+	case V810JIT_S16: return (uint32_t) (int32_t) (int16_t) ld16(f, a & ~1u);
+	case V810JIT_32: return ld32(f, a & ~3u);
+	case V810JIT_IN8: return portRead(f, a, false) & 0xFF;
+	case V810JIT_IN16: return portRead(f, a & ~1u, false) & 0xFFFF;
 	default: return portRead(f, a & ~3u, true);
 	}
 }
 
 void fxJitStore(struct Fx* f, unsigned kind, uint32_t a, uint32_t v) {
 	switch (kind) {
-	case ACC_8: st8(f, a, v); break;
-	case ACC_16: st16(f, a & ~1u, v); break;
-	case ACC_32: st32(f, a & ~3u, v); break;
-	case ACC_IN8: portWrite(f, a, v & 0xFF, false); break;
-	case ACC_IN16: portWrite(f, a & ~1u, v & 0xFFFF, false); break;
+	case V810JIT_8: st8(f, a, v); break;
+	case V810JIT_16: st16(f, a & ~1u, v); break;
+	case V810JIT_32: st32(f, a & ~3u, v); break;
+	case V810JIT_IN8: portWrite(f, a, v & 0xFF, false); break;
+	case V810JIT_IN16: portWrite(f, a & ~1u, v & 0xFFFF, false); break;
 	default: portWrite(f, a & ~3u, v, true); break;
 	}
 }

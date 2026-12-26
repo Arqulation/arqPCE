@@ -93,13 +93,10 @@ network is slower Together is the better choice: both consoles run on each devic
 
 ## Not done
 
-- The V810: the manual says a search for a bit leaves its address "1 bit before" the
-  one found. Taken as the bit after it in the search's direction, which is what its count of the bits left says.
-  Taking an interrupt has no clocks given (15 used, as for a TRAP), and the floating-point instructions' are ranges
-  (the middle used). A result too large keeps its exponent less 192, which is IEEE 754's rule and not the manual's.
 - CD+G, the graphics some music discs carry. The subchannels it comes in are there.
 - HuCards with other mappings.
 - The blur the HuC6260 can add between lines, and the dot it repeats when its table is touched.
+- The V810: what isn't sure is in Arqulators' `docs/V810.md`.
 - The PC-FX, whose BIOS reaches its menu: that the second HuC6270 is in front of the first is inferred from that
   menu. Guesses: the clocks that memory takes, how long a controller's transfer takes, the order of layers with
   the same priority, and which eighths cellophane "in front" uses. A document has the constant colour in front then. A
@@ -145,9 +142,6 @@ network is slower Together is the better choice: both consoles run on each devic
 - King's copies from the drive go round within a half of a page: a game's film goes on from there. The video's fetches
   are taken to do the same. So does a background's picture: a game has one as big as a half that starts 0x2000 in.
   Whether the voices' do isn't known; they cross into the other half here.
-- The V810's bit strings: a move of a whole word doesn't read the word it goes to. A game moves its colours to the
-  mixer's port that way, whose address goes on with a read too, and they're only right without one. Whether the others,
-  and the parts of words at the ends, read once or more isn't known.
 - King's line interrupt ends when its status is read. A document has it end when the interrupt is turned off and on
   again, but a game turns it on with a handler that only reads the status, and would never leave that handler.
 - The PC-FX's sound: how loud the tones, voices and music are against each other, that the levels of 0 to 63 are
