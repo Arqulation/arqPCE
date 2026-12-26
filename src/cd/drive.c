@@ -128,6 +128,13 @@ static bool dataSector(struct Cd* c, int32_t lba) {
 	return (first & 15) == 1 ? first & 0x40 : dataAt(c, lba);
 }
 
+// Whether a sector can be read: what's in it counts, not what the contents say. A magazine's disc has two programs in
+// tracks that are down as audio, and its menu starts them.
+static bool readable(struct Cd* c, int32_t lba) {
+	static const uint8_t sync[12] = { 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0 };
+	return dataSector(c, lba) || !memcmp(driveRaw(c, lba), sync, sizeof sync);
+}
+
 // --- The bus ---
 
 static void ask(struct CdState* s, int32_t at) {
@@ -407,7 +414,7 @@ static void read(struct Cd* c, int32_t now, int32_t lba, int32_t count) {
 		fail(c, now, BAD_ADDRESS);
 		return;
 	}
-	if (!dataSector(c, lba)) {
+	if (!readable(c, lba)) {
 		fail(c, now, NOT_DATA);
 		return;
 	}
@@ -672,7 +679,7 @@ static bool runStandard(struct Cd* c, int32_t now) {
 		int32_t const lba = big(b + 2, 4);
 		if (lba < 0 || lba >= c->disc.end) {
 			fail(c, now, BAD_ADDRESS);
-		} else if (!dataSector(c, lba)) {
+		} else if (!readable(c, lba)) {
 			fail(c, now, NOT_DATA);
 		} else {
 			replyLong(c, now, 8, (unsigned) big(b + 7, 2));
@@ -879,7 +886,7 @@ void driveEvent(struct Cd* c, int32_t now) {
 		s->headRest = (uint8_t) (whole % parts);
 		s->headAt = now + whole / parts;
 		int32_t const from = s->reading ? s->wanted : s->wanted > s->start ? s->wanted : s->start;
-		if (s->ahead - from >= CD_AHEAD || s->ahead >= c->disc.end || !dataAt(c, s->ahead)) {
+		if (s->ahead - from >= CD_AHEAD || s->ahead >= c->disc.end || !(dataAt(c, s->ahead) || readable(c, s->ahead))) {
 			s->headAt = CD_NEVER;
 		}
 		if (waited) {

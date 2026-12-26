@@ -122,6 +122,9 @@ network is slower Together is the better choice: both consoles run on each devic
   dots shows where one of the finer ones is across both isn't known.
 - King's voices: the status at 53 has a voice's end whether or not its interrupt is on. One game leaves them off and
   waits for it.
+- A sector is read as data if it starts with a data sector's sync pattern, whatever the contents call its track. A
+  magazine's disc has two programs in tracks that are down as audio, and its menu starts one of them. That the PC Engine's
+  own drive does the same is assumed.
 - Drive command 01, back to the start, does nothing but succeed. One game sends it and stops for good if it's refused.
 - King's registers, where a document and the games differ: the pages at 0F are bits 0, 4, 8 and 12 (the drive's,
   the backgrounds', the voices' and the video's: in five games those last two differ, and the video is always where

@@ -40,6 +40,7 @@ static uint8_t bcd(int n) {
 }
 
 static unsigned reads;
+static bool mislabelled; // the third track has data, though it's down as music
 
 static void discRead(void* image, int32_t lba, uint8_t* raw) {
 	reads++;
@@ -48,6 +49,11 @@ static void discRead(void* image, int32_t lba, uint8_t* raw) {
 	int const track = lba < DATA_AT ? 1 : lba < THIRD_AT ? 2 : 3;
 	int32_t const start = track == 1 ? 0 : track == 2 ? DATA_AT : THIRD_AT;
 	if (track == 2) {
+		for (unsigned i = 0; i < 2048; i++) {
+			raw[16 + i] = dataByte(lba, i);
+		}
+	} else if (track == 3 && mislabelled) {
+		memset(raw + 1, 255, 10);
 		for (unsigned i = 0; i < 2048; i++) {
 			raw[16 + i] = dataByte(lba, i);
 		}
@@ -251,6 +257,28 @@ static void slowAcknowledge(void) {
 	uint8_t b[2];
 	answer(b, 2);
 	check("ACK held into the read: its first two bytes", b[0] << 8 | b[1], dataByte(DATA_AT, 0) << 8 | dataByte(DATA_AT, 1));
+}
+
+static void dataAsMusic(void) {
+	start(&disc, PCE_CD_PLAIN);
+	ready();
+	readAt(THIRD_AT + 10, 1);
+	check("reading a track of music", status(), 2);
+	mislabelled = true;
+	start(&disc, PCE_CD_PLAIN);
+	ready();
+	readAt(THIRD_AT + 10, 100);
+	unsigned wrong = 0;
+	for (int32_t n = 0; n < 100; n++) {
+		waitFor(0xC8);
+		for (unsigned i = 0; i < 2048; i++) {
+			wrong += get(8) != dataByte(THIRD_AT + 10 + n, i);
+			spend(60);
+		}
+	}
+	check("a hundred sectors of data down as music: bytes wrong", wrong, 0);
+	check("status", status(), 0);
+	mislabelled = false;
 }
 
 static void data(void) {
@@ -621,6 +649,7 @@ int main(void) {
 	commands();
 	data();
 	slowAcknowledge();
+	dataAsMusic();
 	voice();
 	steadyVoice();
 	music();
