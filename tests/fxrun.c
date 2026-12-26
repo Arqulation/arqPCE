@@ -118,14 +118,17 @@ int main(int argc, char** argv) {
 		// (and RUN, in turn with them)
 		bool const press = argc > 5 && frame > 650 && frame % 100 < 6;
 		fx.buttons[0] = !press ? 0 : frame / 100 & 1 ? 0x80 : (uint32_t) strtoul(argv[5], NULL, 16);
-		// FXPLAY=seed: something else pressed every third of a second, at random but the same each time
+		// FXPLAY=seed: something else pressed every third of a second, at random but the same each time. With FXTALK it's
+		// mostly button I, which gets further into a story.
 		static uint32_t play, pressed;
 		if (frame == 1 && getenv("FXPLAY")) {
 			play = (uint32_t) atoi(getenv("FXPLAY")) | 1u << 16;
 		}
 		if (play && frame > 1500) { // (the disc is started from the BIOS's menu by then)
 			if (frame % 20 == 0) {
-				static const uint16_t some[16] = { 1, 1, 1, 1, 1, 2, 2, 0x80, 0x100, 0x200, 0x200, 0x400, 0x800, 0x201, 0x101, 0 };
+				static const uint16_t any[16] = { 1, 1, 1, 1, 1, 2, 2, 0x80, 0x100, 0x200, 0x200, 0x400, 0x800, 0x201, 0x101, 0 };
+				static const uint16_t talk[16] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0x400, 0x100, 0x200, 0x80 };
+				const uint16_t* const some = getenv("FXTALK") ? talk : any;
 				play = play * 1664525 + 1013904223;
 				pressed = some[play >> 28];
 			}
