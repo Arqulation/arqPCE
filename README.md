@@ -72,8 +72,8 @@ A PC-FX disc is known by itself, and needs that console's BIOS there instead: `p
   for the display. States load in any of them. Nearly all American games refuse to run with Console set to PC Engine; Automatic plays both.
 - **Video**: Crop Borders.
 - **Audio**: Sound Chip, the first consoles' HuC6280 or the later HuC6280A. CD Volume and ADPCM Volume.
-- **Input**: Multitap and Mouse Speed. Each player's controller is picked in the frontend: a two-button pad, a
-  six-button pad or a mouse.
+- **Input**: Multitap, Left Stick as D-Pad (on unless it's turned off) and Mouse Speed. Each player's controller is
+  picked in the frontend: a two-button pad, a six-button pad or a mouse.
 - **Link**: Link Mode, the handheld consoles' cable, for the HuCards with a mode for it. Together runs two consoles with
   the same card, the second on controller 2 or netplay's second player. Separate runs one on each of two devices, joined
   by netplay (docs/OPEN.md says what that costs). Only the first console's saves are kept. Screen
@@ -83,7 +83,8 @@ A PC-FX disc is known by itself, and needs that console's BIOS there instead: `p
   game's is kept in its `.rtc` file, and the console's own saves in `.srm`.
   A PC-FX has its 128 KB backup cartridge plugged in, already formatted; its saves are in the `.srm` after the console's own.
 
-With a PC-FX disc only the volumes, Mouse Speed, Disc Speed and Archives apply, so the others aren't listed.
+With a PC-FX disc only the volumes, Left Stick as D-Pad, Mouse Speed, Disc Speed and Archives apply, so the others
+aren't listed.
 
 On 64-bit ARM, 32-bit ARM (ARMv7) and x86-64 a PC-FX game's program is recompiled, which changes its
 speed and nothing else: a state is the same to the byte. `ARQPCE_JIT=0` in the environment turns that off. Other
@@ -93,7 +94,7 @@ processors run it an instruction at a time.
 
 | Pad | RetroPad |
 | --- | --- |
-| D-pad | D-pad |
+| D-pad | D-pad, or the left stick with Left Stick as D-Pad on |
 | I, II | A, B |
 | III, IV, V, VI | Y, X, L, R |
 | Select, Run | Select, Start |

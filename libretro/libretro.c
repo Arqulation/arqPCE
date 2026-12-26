@@ -7,6 +7,7 @@
 #include "options.h"
 #include "pce.h"
 #include "pcfx.h"
+#include "stickdpad.h"
 
 #include <file/archive_file.h>
 #include <file/file_path.h>
@@ -88,6 +89,9 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"Joins up to five controllers. Automatic: plugged in when a second controller is. A few games for one "
 		"player don't work with it plugged in.",
 		NULL, "input", { { "auto", "Automatic" }, { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "auto" },
+	{ "arq_pce_left_stick_dpad", "Left Stick as D-Pad", NULL,
+		"The left stick presses the D-pad too. Off: the game ignores the left stick.",
+		NULL, "input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_pce_mouse_speed", "Mouse Speed", NULL, "How far the pointer goes for each move of the mouse.",
 		NULL, "input", { { "50", "50%" }, { "75", "75%" }, { "100", "100%" }, { "150", "150%" }, { "200", "200%" },
 		{ NULL, NULL } }, "100" },
@@ -280,12 +284,21 @@ static uint32_t switches[FX_PLAYERS], switchesHeld[FX_PLAYERS];
 #define BUTTONS_OF_TWO 8 // how many of them a two-button pad has
 
 static int mouseSpeed = 100;
+static bool stickDpad = true; // the left stick presses a pad's cross too
 static int mouseRestX[PCE_PLAYERS], mouseRestY[PCE_PLAYERS]; // hundredths of a step, kept for the next frame
 static bool secondHeld; // another player than the first has pressed something
 
 static void describeButtons(void) {
-	struct retro_input_descriptor descriptors[PCE_PLAYERS * BUTTONS + 5];
+	struct retro_input_descriptor descriptors[PCE_PLAYERS * (BUTTONS + 2) + 5];
 	size_t n = 0;
+	for (unsigned port = 0; stickDpad && port < (isFx ? FX_PLAYERS : second ? 2 : PCE_PLAYERS); port++) {
+		if (devices[port] == RETRO_DEVICE_JOYPAD || devices[port] == PCE_DEVICE_PAD6) {
+			descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,
+				RETRO_DEVICE_ID_ANALOG_X, "Left / Right" };
+			descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,
+				RETRO_DEVICE_ID_ANALOG_Y, "Up / Down" };
+		}
+	}
 	for (unsigned port = 0; isFx && port < FX_PLAYERS; port++) {
 		for (size_t i = 0; i < FX_BUTTONS && (devices[port] == RETRO_DEVICE_JOYPAD || devices[port] == PCE_DEVICE_PAD6); i++) {
 			descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_JOYPAD, 0, fxButtons[i].id, fxButtons[i].name };
@@ -351,8 +364,9 @@ static void readFxControllers(void) {
 			held |= input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) ? 0x10000 : 0;
 			held |= input_state_cb(port, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) ? 0x20000 : 0;
 		} else if (devices[port] != RETRO_DEVICE_NONE) {
+			unsigned const stick = stickDpad ? stickDpadHeld(input_state_cb, port) : 0;
 			for (size_t i = 0; i < FX_BUTTONS; i++) {
-				held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, fxButtons[i].id) ? fxButtons[i].bit : 0;
+				held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, fxButtons[i].id) || (stick >> fxButtons[i].id & 1) ? fxButtons[i].bit : 0;
 			}
 			held &= ~((held & 0x500) == 0x500 ? 0x500u : 0) & ~((held & 0xA00) == 0xA00 ? 0xA00u : 0);
 			switches[port] ^= held & ~switchesHeld[port] & FX_SWITCHES;
@@ -381,8 +395,9 @@ static void readControllers(void) {
 			held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT) ? PCE_SELECT : 0;
 		} else if (devices[port] != RETRO_DEVICE_NONE) {
 			size_t const count = devices[port] == PCE_DEVICE_PAD6 ? BUTTONS : BUTTONS_OF_TWO;
+			unsigned const stick = stickDpad ? stickDpadHeld(input_state_cb, port) : 0;
 			for (size_t i = 0; i < count; i++) {
-				held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, buttons[i].id) ? buttons[i].bit : 0;
+				held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, buttons[i].id) || (stick >> buttons[i].id & 1) ? buttons[i].bit : 0;
 			}
 			// A cross can't be held both ways at once, and some games go wrong if it seems to be
 			held &= (uint16_t) ~((held & (PCE_UP | PCE_DOWN)) == (PCE_UP | PCE_DOWN) ? PCE_UP | PCE_DOWN : 0);
@@ -410,6 +425,11 @@ static void readOptions(void) {
 	pceSetCentredSound(&pce, optionIs(environ_cb, "arq_pce_sound_chip", "huc6280a"));
 	static const struct OptionChoice speeds[] = { { "50", 50 }, { "75", 75 }, { "100", 100 }, { "150", 150 }, { "200", 200 } };
 	mouseSpeed = optionChoice(environ_cb, "arq_pce_mouse_speed", speeds, sizeof speeds / sizeof *speeds, 100);
+	bool const stick = !optionIs(environ_cb, "arq_pce_left_stick_dpad", "disabled");
+	if (stick != stickDpad) {
+		stickDpad = stick;
+		describeButtons();
+	}
 	struct Cd* const drive = isFx ? pcfxDrive() : pce.cd;
 	if (drive) {
 		static const struct OptionChoice volumes[] = { { "0", 0 }, { "25", 25 }, { "50", 50 }, { "75", 75 }, { "100", 100 }, { "125", 125 },
