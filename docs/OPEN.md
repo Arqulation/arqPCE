@@ -129,8 +129,13 @@ network is slower Together is the better choice: both consoles run on each devic
   double-speed drives of 1994 took on average, 0.3 s. A game gives a limit: it reads 30 sectors from near the start with
   the head 24 mm away, and if that takes over 2.5 s its next read finds the first unfinished and it waits for ever.
 - The interrupts' priorities can only be set while all of them are masked. That's from the BIOS's Photo CD player alone,
-  which stays black otherwise. The player opens, but the drive refuses the command it looks for photos with, DE 03 B0,
-  and there has been no Photo CD to try.
+  which stays black otherwise.
+- Photo CDs have only been tried with a made-up one of two pictures and one session: the player lists them, shows them
+  and runs through them. The disc's last session is always said to be the first (the answer to DE 03 B0 is all 0), as no
+  image kept here says where another starts. What the drive reads by isn't kept (15 sets it, 1A tells it): each sector's
+  own header says where its data is, and 1A leaves out the page about sound that it's asked for.
+- The Photo CD player leaves green dots above its small pictures. It clears the memory with an address from the wrong
+  register, so a console should have them too, but nobody has looked.
 - Drive command 01, back to the start, does nothing but succeed. One game sends it and stops for good if it's refused.
 - King's registers, where a document and the games differ: the pages at 0F are bits 0, 4, 8 and 12 (the drive's,
   the backgrounds', the voices' and the video's: in five games those last two differ, and the video is always where

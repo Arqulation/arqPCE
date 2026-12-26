@@ -136,9 +136,13 @@ static bool dataSector(struct Cd* c, int32_t lba) {
 
 // Whether a sector can be read: what's in it counts, not what the contents say. A magazine's disc has two programs in
 // tracks that are down as audio, and its menu starts them.
-static bool readable(struct Cd* c, int32_t lba) {
+static bool synced(const uint8_t* raw) {
 	static const uint8_t sync[12] = { 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0 };
-	return dataSector(c, lba) || !memcmp(driveRaw(c, lba), sync, sizeof sync);
+	return !memcmp(raw, sync, sizeof sync);
+}
+
+static bool readable(struct Cd* c, int32_t lba) {
+	return dataSector(c, lba) || synced(driveRaw(c, lba));
 }
 
 // --- The bus ---
@@ -199,7 +203,9 @@ static void nextSector(struct Cd* c, int32_t now) {
 		s->requestAt = CD_NEVER; // nextSector again when it has
 		return;
 	}
-	memcpy(s->sector, driveRaw(c, s->wanted) + 16, CD_SECTOR);
+	// A Photo CD's sectors are of mode 2, which has eight more bytes ahead of the data
+	const uint8_t* const raw = driveRaw(c, s->wanted);
+	memcpy(s->sector, raw + (c->standard && synced(raw) && (raw[15] & 3) == 2 ? 24 : 16), CD_SECTOR);
 	s->at = 0;
 	s->bus = s->sector[0];
 	ask(s, now + (c->standard ? CD_US(20) : NEXT_SECTOR));
@@ -567,6 +573,8 @@ static uint8_t answer(struct Cd* c, unsigned at) {
 		static const uint8_t kind[8] = { 5, 0x80, 2, 0, 31 };
 		return at < 8 ? kind[at] : at < 32 ? (uint8_t) "NEC     CD-ROM DRIVE:FX "[at - 8] : ' ';
 	}
+	case 0x1A: // how it reads: eight bytes about the sectors follow the first four, and they're of 2048 bytes
+		return at == 0 ? 11 : at == 3 || at == 10 ? 8 : 0;
 	case 0x42: {
 		// Where the head is, from subchannel Q
 		bool const playing = s->audio == CD_PLAYING;
@@ -601,7 +609,9 @@ static uint8_t answer(struct Cd* c, unsigned at) {
 		return i == 1 ? 0x10 | (end ? d->tracks[d->last].control : d->tracks[n].control) : i == 2 ? (end ? 0xAA : (uint8_t) n) : 0;
 	}
 	default:
-		return at < sizeof s->reply ? s->reply[at] : 0; // the PC Engine's commands
+		// The PC Engine's commands. (Of DE 03's 22 bytes, 15 to 17 are where the last session starts: 0 when there's
+		// only one.)
+		return at < sizeof s->reply ? s->reply[at] : 0;
 	}
 }
 
@@ -646,8 +656,18 @@ static bool runStandard(struct Cd* c, int32_t now) {
 	case 0x2B: // seek
 		finish(s, now, GOOD, 0);
 		return true;
+	case 0x1A: // (what's written back with 15 changes nothing: each sector tells its own mode)
+		replyLong(c, now, 12, b[4]);
+		return true;
 	case 0x25:
 		fail(c, now, BAD_COMMAND);
+		return true;
+	case 0xDE:
+		if (b[1] != 3 || b[2] != 0xB0) {
+			return false;
+		}
+		memset(s->reply, 0, sizeof s->reply);
+		replyLong(c, now, 22, 22);
 		return true;
 	case 0xDB: // games that find the console's own drive send this until it succeeds. What it does isn't known.
 	case 0xDC:

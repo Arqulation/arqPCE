@@ -42,13 +42,22 @@ static uint8_t bcd(int n) {
 static unsigned reads;
 static bool mislabelled; // the third track has data, though it's down as music
 
+static bool photo;       // the second track is a Photo CD's: of mode 2, whose data starts eight bytes later
+
 static void discRead(void* image, int32_t lba, uint8_t* raw) {
 	reads++;
 	(void) image;
 	memset(raw, 0, 2352 + 96);
 	int const track = lba < DATA_AT ? 1 : lba < THIRD_AT ? 2 : 3;
 	int32_t const start = track == 1 ? 0 : track == 2 ? DATA_AT : THIRD_AT;
-	if (track == 2) {
+	if (track == 2 && photo) {
+		memset(raw + 1, 255, 10);
+		raw[15] = 2;
+		raw[18] = raw[22] = 8;
+		for (unsigned i = 0; i < 2048; i++) {
+			raw[24 + i] = dataByte(lba, i);
+		}
+	} else if (track == 2) {
 		for (unsigned i = 0; i < 2048; i++) {
 			raw[16 + i] = dataByte(lba, i);
 		}
@@ -279,6 +288,44 @@ static void dataAsMusic(void) {
 	check("a hundred sectors of data down as music: bytes wrong", wrong, 0);
 	check("status", status(), 0);
 	mislabelled = false;
+}
+
+// What the PC-FX's Photo CD player asks its drive
+static void photoCd(void) {
+	photo = true;
+	start(&disc, PCE_CD_PLAIN);
+	p->cd->standard = true;
+	ready();
+	uint8_t b[22];
+	command((uint8_t[10]) { 0x44, 0, 0, 0, DATA_AT >> 8, DATA_AT & 255, 0, 0, 1 }, 10);
+	answer(b, 1);
+	check("PC-FX: a Photo CD's sectors are of mode", b[0], 2);
+	check("its status", status(), 0);
+	command((uint8_t[6]) { 0x1A, 0, 0x0E, 0, 12 }, 6);
+	answer(b, 12);
+	check("PC-FX: how it reads: bytes that follow, and about sectors", b[0] << 8 | b[3], 0x0B08);
+	check("bytes a sector", b[9] << 16 | b[10] << 8 | b[11], 2048);
+	check("its status", status(), 0);
+	command((uint8_t[10]) { 0xDE, 3, 0xB0 }, 10);
+	memset(b, 255, sizeof b);
+	answer(b, 22);
+	check("PC-FX: no session but the first", b[15] | b[16] | b[17], 0);
+	check("its status", status(), 0);
+	command((uint8_t[10]) { 0xDE, 2, 0x02 }, 10);
+	answer(b, 4);
+	check("PC-FX: track 2 at 0:12:00, data", b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3], 0x00120004);
+	status();
+	command((uint8_t[10]) { 0x28, 0, 0, 0, (DATA_AT + 16) >> 8, (DATA_AT + 16) & 255, 0, 0, 2 }, 10);
+	unsigned wrong = 0;
+	for (int32_t n = 0; n < 2; n++) {
+		for (unsigned i = 0; i < 2048; i++) {
+			answer(b, 1);
+			wrong += b[0] != dataByte(DATA_AT + 16 + n, i);
+		}
+	}
+	check("PC-FX: two of its sectors: bytes wrong", wrong, 0);
+	check("its status", status(), 0);
+	photo = false;
 }
 
 static void data(void) {
@@ -650,6 +697,7 @@ int main(void) {
 	data();
 	slowAcknowledge();
 	dataAsMusic();
+	photoCd();
 	voice();
 	steadyVoice();
 	music();
