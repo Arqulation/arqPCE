@@ -39,6 +39,24 @@ int main(void) {
 		return 1;
 	}
 	struct FxState* const s = &fx.s;
+	// The program's reads and writes stay in their half of a page, going either way
+	bool stays = true;
+	for (uint32_t half = 0; half < 0x80000; half += 0x20000) {
+		uint32_t const from = (half & 0x3FFFF) | half >> 18 << 31;
+		uint16_t* const k = s->kram + half;
+		king(0x0D, from | 0x1FFFE | 1 << 18);
+		king(0x0E, 0x22221111);
+		king(0x0E, 0x44443333);
+		stays = stays && k[0x1FFFE] == 0x1111 && k[0x1FFFF] == 0x2222 && k[0] == 0x3333 && k[1] == 0x4444;
+		king(0x0C, from | 0x1FFFF | 1 << 18);
+		fxKingWrite(&fx, 0, 0x0E, false);
+		stays = stays && fxKingRead(&fx, 4, true) == 0x33332222;
+		king(0x0C, from | 1 | 0x3FFu << 18);
+		fxKingWrite(&fx, 0, 0x0E, false);
+		stays = stays && fxKingRead(&fx, 4, true) == 0x33334444 && fxKingRead(&fx, 4, false) == 0x2222;
+		k[0x1FFFE] = k[0x1FFFF] = k[0] = k[1] = 0;
+	}
+	check("reads and writes stay in half a page", stays);
 	// A picture of 256x256 dots and 256 colours: a block of 16x16 of colour 1 at 32,16
 	for (unsigned y = 16; y < 32; y++) {
 		for (unsigned x = 32; x < 48; x += 2) {

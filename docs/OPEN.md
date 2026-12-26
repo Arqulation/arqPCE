@@ -133,13 +133,13 @@ network is slower Together is the better choice: both consoles run on each devic
   and runs through them. The disc's last session is always said to be the first (the answer to DE 03 B0 is all 0), as no
   image kept here says where another starts. What the drive reads by isn't kept (15 sets it, 1A tells it): each sector's
   own header says where its data is, and 1A leaves out the page about sound that it's asked for.
-- The Photo CD player leaves green dots above its small pictures. It clears the memory with an address from the wrong
-  register, so a console should have them too, but nobody has looked.
 - Drive command 01, back to the start, does nothing but succeed. One game sends it and stops for good if it's refused.
 - King's registers, where a document and the games differ: the pages at 0F are bits 0, 4, 8 and 12 (the drive's,
   the backgrounds', the voices' and the video's: in five games those last two differ, and the video is always where
   bit 12 says), and the addresses of backgrounds 2 and 3 are at 28 to 2B.
-- King's copies from the drive go round within a half of a page: a game's film goes on from there. The video's fetches
+- King's copies from the drive go round within a half of a page: a game's film goes on from there. So do the program's
+  own reads and writes: a film's player reads a picture's header across the end of the upper half, and the BIOS's Photo CD
+  player clears the lower half from 0x100 on, which leaves dots on the screen if that runs into the other. The video's fetches
   are taken to do the same. So does a background's picture: a game has one as big as a half that starts 0x2000 in.
   Whether the voices' do isn't known; they cross into the other half here.
 - King's line interrupt ends when its status is read. A document has it end when the interrupt is turned off and on

@@ -17,18 +17,19 @@ enum {
 	KING_VOICE_AT = 0x58
 };
 
-// The drive's copies, the video and the backgrounds go round within a half of a page: a film's data is a ring that ends
-// with one, and a picture as big as one can start anywhere in it
+// The program's own reads and writes, the drive's copies, the video and the backgrounds go round within a half of a page:
+// a film's data is a ring that ends with one, with a picture's header sometimes across that end, and a picture as big as a
+// half can start anywhere in it
 static uint32_t inHalf(uint32_t at, uint32_t by) {
 	return (at & 0x20000) | ((at + by) & 0x1FFFF);
 }
 
-// Bits 0 to 17 of an address count halfwords in a page, 18 to 27 are what's added after each (signed), and
-// bit 31 is the page
+// Bits 0 to 16 of an address count halfwords in a half of a page, bit 17 is which half, 18 to 27 are what's added after each
+// (signed), and bit 31 is the page
 static uint32_t step(uint32_t* at) {
 	uint32_t const a = (*at & 0x3FFFF) | (*at >> 31) << 18;
 	int32_t const by = (int32_t) (*at << 4) >> 22;
-	*at = (*at & ~0x3FFFFu) | ((*at + (uint32_t) by) & 0x3FFFF);
+	*at = (*at & ~0x3FFFFu) | inHalf(*at & 0x3FFFF, (uint32_t) by);
 	return a;
 }
 
