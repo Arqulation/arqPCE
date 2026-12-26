@@ -43,7 +43,9 @@ static void setLimit(struct Fx* f) {
 	int32_t limit = s->lineAt + FX_LINE;
 	limit = s->vdc[0].next < limit ? s->vdc[0].next : limit;
 	limit = s->vdc[1].next < limit ? s->vdc[1].next : limit;
-	limit = s->timerAt < limit ? s->timerAt : limit;
+	// (With its interrupt off, or asked for already, the timer running out changes nothing: five games leave it going
+	// round every 15 clocks)
+	limit = s->timerControl & 1 && !s->timerIrq && s->timerAt < limit ? s->timerAt : limit;
 	int32_t const drive = driveNext(&f->cd.s);
 	limit = drive < limit ? drive : limit;
 	for (unsigned n = 0; n < 2; n++) {
@@ -464,8 +466,9 @@ static void startLine(struct Fx* f) {
 static void happen(struct FxState* s, int32_t now) {
 	vdcRun(&s->vdc[0], now);
 	vdcRun(&s->vdc[1], now);
-	while (s->timerAt <= now) {
-		s->timerAt += (s->timerPeriod ? s->timerPeriod : 0x10000) * TIMER_STEP;
+	if (s->timerAt <= now) {
+		int32_t const round = (s->timerPeriod ? s->timerPeriod : 0x10000) * TIMER_STEP;
+		s->timerAt += ((now - s->timerAt) / round + 1) * round;
 		s->timerIrq |= s->timerControl & 1;
 	}
 }
