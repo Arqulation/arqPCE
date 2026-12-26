@@ -125,6 +125,9 @@ network is slower Together is the better choice: both consoles run on each devic
 - A sector is read as data if it starts with a data sector's sync pattern, whatever the contents call its track. A
   magazine's disc has two programs in tracks that are down as audio, and its menu starts one of them. That the PC Engine's
   own drive does the same is assumed.
+- How long the PC-FX's head takes to move isn't known: 0.16 s and up to 0.43 more across the whole disc, from what
+  double-speed drives of 1994 took on average, 0.3 s. A game gives a limit: it reads 30 sectors from near the start with
+  the head 24 mm away, and if that takes over 2.5 s its next read finds the first unfinished and it waits for ever.
 - Drive command 01, back to the start, does nothing but succeed. One game sends it and stops for good if it's refused.
 - King's registers, where a document and the games differ: the pages at 0F are bits 0, 4, 8 and 12 (the drive's,
   the backgrounds', the voices' and the video's: in five games those last two differ, and the video is always where

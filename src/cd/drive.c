@@ -100,7 +100,13 @@ static int32_t seekTime(const struct Cd* c, int32_t from, int32_t to) {
 	} else {
 		int32_t const across = radius(to) - radius(from);
 		int32_t const um = across < 0 ? -across : across;
-		time = um < 100 ? CD_MS(100) : CD_MS(230) + um * 1783;
+		if (c->standard) {
+			// The PC-FX's drive is six years younger. Double-speed drives of its day took 0.3 s on average, which is over
+			// a third of the disc, 11 mm: 0.16 s, and 13 µs for each µm
+			time = um < 100 ? CD_MS(60) : CD_MS(160) + um * 279;
+		} else {
+			time = um < 100 ? CD_MS(100) : CD_MS(230) + um * 1783;
+		}
 	}
 	return c->quick ? time / 4 : time;
 }
