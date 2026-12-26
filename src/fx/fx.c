@@ -269,7 +269,11 @@ static void portWrite(struct Fx* f, uint32_t a, uint32_t v, bool wide) {
 		if ((a & 0xC0) == 0x40) {
 			s->mask = v & 0x7F;
 		} else if (a & 0x80) {
-			s->priority[a >> 6 & 1] = (uint16_t) v;
+			// (Only with every interrupt masked. The BIOS's Photo CD player masks them to set each one, and once they're on
+			// writes others' that would send its vertical blank to a handler which does nothing)
+			if ((s->mask & 0x7F) == 0x7F) {
+				s->priority[a >> 6 & 1] = (uint16_t) v;
+			}
 		}
 		break;
 	case 0xF: timerWrite(s, a, v); break;
