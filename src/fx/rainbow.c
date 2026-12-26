@@ -406,6 +406,7 @@ unsigned rainbowStrip(struct Rainbow* r, const uint8_t* p, unsigned size, uint32
 			}
 		}
 	}
-	r->exact = b.at * 8 - b.count <= end * 8 && end * 8 - (b.at * 8 - b.count) < 16;
+	// What's left over is filling: one film's encoder leaves up to six bytes
+	r->exact = b.at * 8 - b.count <= end * 8;
 	return end;
 }

@@ -54,7 +54,7 @@ struct Rainbow {
 	uint16_t codes[2][4096];
 	uint8_t tables[2][64], scale;
 	uint8_t unknown; // the last kind of strip it doesn't know
-	bool exact;      // the last strip's codes ended where it does
+	bool exact;      // the last strip's codes ended by where it does
 	bool blind;      // the codes are only read past, and no dots made
 };
 void rainbowPowerOn(struct Rainbow* r);

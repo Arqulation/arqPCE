@@ -104,6 +104,25 @@ int main(void) {
 	finish();
 	check("the next strip", rainbow.exact && all(0x808080));
 
+	// Six bytes of filling after its codes don't matter
+	start(0xF8);
+	for (unsigned block = 0; block < 16; block++) {
+		code("000 11111 000 11111 000 11111 000 11111 00 11111 00 11111");
+	}
+	while (filled) {
+		code("0");
+	}
+	for (unsigned i = 0; i < 6; i++) {
+		byte(0);
+	}
+	check("a strip with filling", finish() == bytes && rainbow.exact && all(0x808080));
+
+	// but codes that go on past its end do
+	start(0xF8);
+	code("000 11111 000 11111");
+	finish();
+	check("a strip cut short", !rainbow.exact);
+
 	// Blocks left out: one, then 15 after a new scale, as games have at a picture's edge
 	start(0xF8);
 	code("1111011 00 1 11111 0100 1111011 111101101111 1");

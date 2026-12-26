@@ -153,4 +153,5 @@ network is slower Together is the better choice: both consoles run on each devic
   the scaled tables round; that the drawn strip is the one handed over 16 lines before; that colour 0 of the runs is
   see-through. Games also leave blocks out, with a code the BIOS never has: what
   shows there is taken to be see-through, and the levels to go on after it from before. Its registers 204 to 214 do nothing here. Two games' films look dim, and are stored so:
-  another's are bright with the same tables and scale.
+  another's are bright with the same tables and scale. A strip whose codes go on past its end isn't shown. What the
+  chip shows of one isn't known.
