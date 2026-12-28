@@ -471,6 +471,7 @@ bool pceAddCd(struct Pce* p, const struct PceDisc* disc, enum PceCdMemory memory
 	}
 	c->memory = memory;
 	c->musicVolume = c->voiceVolume = 100;
+	c->cycle = p->fastCycle < 3 ? p->fastCycle : 0;
 	c->noDisc = !disc;
 	if (disc) {
 		c->disc = *disc;
@@ -501,6 +502,9 @@ void pceSetCentredSound(struct Pce* p, bool centred) {
 
 void pceSetSpeed(struct Pce* p, int32_t ticks) {
 	p->fastCycle = ticks;
+	if (p->cd) {
+		p->cd->cycle = ticks < 3 ? ticks : 0;
+	}
 	pceCpuSpeed(p);
 }
 

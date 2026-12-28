@@ -226,6 +226,12 @@ static void listen(struct CdState* s, int32_t now) {
 	enter(s, CD_MESSAGE_OUT, now + CD_US(50));
 }
 
+// The System Card reads data at its own pace, and never asks whether the next byte is there: a faster processor has to
+// find it sooner
+static int32_t paced(const struct Cd* c, int32_t time) {
+	return c->cycle ? time * c->cycle / 3 : time;
+}
+
 // The byte on the bus has been taken, and REQ and ACK are both low again
 static void nextByte(struct Cd* c, int32_t now, bool quick) {
 	struct CdState* const s = &c->s;
@@ -243,7 +249,7 @@ static void nextByte(struct Cd* c, int32_t now, bool quick) {
 		if (s->reading) {
 			if (s->at < CD_SECTOR) {
 				s->bus = s->sector[s->at];
-				ask(s, now + (quick ? NEXT_BYTE - 12 : NEXT_BYTE / 2));
+				ask(s, now + paced(c, quick ? NEXT_BYTE - 12 : NEXT_BYTE / 2));
 				return;
 			}
 			s->wanted++;

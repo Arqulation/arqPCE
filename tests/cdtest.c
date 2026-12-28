@@ -352,8 +352,25 @@ static void data(void) {
 		}
 	}
 	status();
+	int64_t const thirty = passed;
 	check("the next thirty: bytes wrong", wrong, 0);
-	double const ms = (double) (passed - from) * 1000 / PCE_CLOCK;
+	// The System Card's loop takes 18 cycles for a byte, and never asks whether the next is there
+	for (int32_t ticks = 1; ticks < 3; ticks++) {
+		pceSetSpeed(p, ticks);
+		readAt(DATA_AT + 80, 2);
+		for (unsigned n = 0; n < 2; n++) {
+			waitFor(0xC8);
+			for (unsigned i = 0; i < 2048; i++) {
+				wrong += get(8) != dataByte(DATA_AT + 80 + (int32_t) n, i);
+				spend(18 * ticks - 15);
+			}
+		}
+		check("two sectors with a faster processor: bytes wrong", wrong, 0);
+		wrong = 0;
+		status();
+	}
+	pceSetSpeed(p, 3);
+	double const ms = (double) (thirty - from) * 1000 / PCE_CLOCK;
 	near("and they come 75 a second, some read ahead already, in ms", ms, 350, 70);
 	// Part of a sector, then more reads than it has left: the System Card always drops 2048
 	readAt(DATA_AT, 1);

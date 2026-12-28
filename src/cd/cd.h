@@ -154,6 +154,7 @@ struct Cd {
 	bool standard;      // the PC-FX's drive, which takes the commands of the SCSI-2 standard
 	bool attention;     // the program holds the bus's ATN, which only the PC-FX's has
 	bool quick;         // a drive that finds and reads data four times as fast
+	int32_t cycle;      // ticks the processor's fast cycle takes, if it's a faster one than the console's (or 0)
 	int musicVolume, voiceVolume; // percent
 	// Told each command as the drive starts it, and again when it fails; NULL for nobody
 	void (*log)(const struct CdState* s, bool failed);
