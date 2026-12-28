@@ -929,6 +929,8 @@ bool retro_load_game(const struct retro_game_info* game) {
 	showOptions();
 	describeButtons();
 	describeMemory();
+	bool achievements = true;
+	environ_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
 	return true;
 }
 
