@@ -4,6 +4,7 @@
 
 #include "pce.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -554,15 +555,54 @@ void pceEndRun(struct Pce* p) {
 // --- States ---
 
 #define STATE_MAGIC 0x45435041 // "APCE"
-#define STATE_VERSION 2
+#define STATE_VERSION 3
+#define STATE_VERSION_WHOLE 2 // held all of struct PceState, whatever the console
 
 struct StateHeader {
 	uint32_t magic, version, model, size;
 };
 
+struct StateRun {
+	size_t at, size;
+};
+
+// The runs of struct PceState a state holds, one after another. Left out is what this console can't reach: a
+// card's own memory unless it's a 512 KiB one, and outside a SuperGrafx the RAM above 8 KiB and the second
+// display.
+static unsigned stateRuns(const struct Pce* p, struct StateRun run[4]) {
+	size_t at = 0;
+	unsigned n = 0;
+	if (p->romBanks != 0x40) {
+		run[n++] = (struct StateRun) { at, offsetof(struct PceState, cardRam) - at };
+		at = offsetof(struct PceState, cardRam) + PCE_CARD_RAM;
+	}
+	if (!second(p)) {
+		size_t const ram = offsetof(struct PceState, ram);
+		run[n++] = (struct StateRun) { at, ram + 0x2000 - at };
+		at = ram + PCE_RAM;
+		size_t const display = offsetof(struct PceState, vdc) + sizeof(struct Vdc);
+		run[n++] = (struct StateRun) { at, display - at };
+		at = sizeof(struct PceState);
+	}
+	if (at < sizeof(struct PceState)) {
+		run[n++] = (struct StateRun) { at, sizeof(struct PceState) - at };
+	}
+	return n;
+}
+
+// How many bytes of struct PceState a state holds
+static size_t stateKept(const struct Pce* p) {
+	struct StateRun run[4];
+	size_t size = 0;
+	for (unsigned i = 0, n = stateRuns(p, run); i < n; i++) {
+		size += run[i].size;
+	}
+	return size;
+}
+
 // With a CD-ROM² unit, its state follows, and what has been written of an Arcade Card's memory
 size_t pceStateSize(const struct Pce* p) {
-	size_t size = sizeof(struct StateHeader) + sizeof(struct PceState);
+	size_t size = sizeof(struct StateHeader) + stateKept(p);
 	if (p->cd) {
 		size += sizeof(struct CdState);
 		if (p->cd->arcadeRam) {
@@ -625,12 +665,15 @@ static void tidy(struct Pce* p) {
 
 size_t pceSave(struct Pce* p, uint8_t* data) {
 	tidy(p);
-	struct StateHeader const h = { STATE_MAGIC, STATE_VERSION, kind(p), sizeof(struct PceState) };
+	struct StateHeader const h = { STATE_MAGIC, STATE_VERSION, kind(p), (uint32_t) stateKept(p) };
 	uint8_t* at = data;
 	memcpy(at, &h, sizeof h);
 	at += sizeof h;
-	memcpy(at, &p->s, sizeof p->s);
-	at += sizeof p->s;
+	struct StateRun run[4];
+	for (unsigned i = 0, n = stateRuns(p, run); i < n; i++) {
+		memcpy(at, (const uint8_t*) &p->s + run[i].at, run[i].size);
+		at += run[i].size;
+	}
 	const struct Cd* const c = p->cd;
 	if (c) {
 		memcpy(at, &c->s, sizeof c->s);
@@ -650,14 +693,19 @@ size_t pceSave(struct Pce* p, uint8_t* data) {
 
 bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	struct StateHeader h;
-	size_t need = sizeof h + sizeof p->s + (p->cd ? sizeof p->cd->s : 0);
-	size_t const arcadeAt = need;
-	need += p->cd && p->cd->arcadeRam ? sizeof p->cd->arcade : 0;
-	if (size < need) {
+	if (size < sizeof h) {
 		return false;
 	}
 	memcpy(&h, data, sizeof h);
-	if (h.magic != STATE_MAGIC || h.version != STATE_VERSION || h.model != kind(p) || h.size != sizeof(struct PceState)) {
+	bool const whole = h.version == STATE_VERSION_WHOLE;
+	size_t const kept = whole ? sizeof p->s : stateKept(p);
+	if (h.magic != STATE_MAGIC || (!whole && h.version != STATE_VERSION) || h.model != kind(p) || h.size != kept) {
+		return false;
+	}
+	size_t need = sizeof h + kept + (p->cd ? sizeof p->cd->s : 0);
+	size_t const arcadeAt = need;
+	need += p->cd && p->cd->arcadeRam ? sizeof p->cd->arcade : 0;
+	if (size < need) {
 		return false;
 	}
 	struct Cd* const c = p->cd;
@@ -684,11 +732,20 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	}
 	struct PceState* const s = &p->s;
 	bool const centred = s->psg.centred;
-	memcpy(s, data + sizeof h, sizeof *s);
+	if (whole) {
+		memcpy(s, data + sizeof h, sizeof *s);
+	} else {
+		const uint8_t* from = data + sizeof h;
+		struct StateRun run[4];
+		for (unsigned i = 0, n = stateRuns(p, run); i < n; i++) {
+			memcpy((uint8_t*) s + run[i].at, from, run[i].size);
+			from += run[i].size;
+		}
+	}
 	flag(&s->psg.centred);
 	s->psg.centred = centred;
 	if (c) {
-		memcpy(&c->s, data + sizeof h + sizeof *s, sizeof c->s);
+		memcpy(&c->s, data + sizeof h + kept, sizeof c->s);
 	}
 	tidy(p);
 	if (p->base) {

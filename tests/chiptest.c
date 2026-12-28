@@ -385,6 +385,51 @@ static void lastLine(void) {
 	check("with a state put back before each: frames different", different, 0);
 }
 
+// A state holds what the console it was made on has, and one made before that still loads
+static void stateParts(void) {
+	static const uint8_t code[] = { 0x80, 0xFE }; // BRA itself
+	static const uint16_t vectors[5] = { 0xE000, 0xE000, 0xE000, 0xE000, 0xE000 };
+	static uint8_t state[sizeof(struct PceState) + 64];
+	size_t const header = 16, spare = PCE_CARD_RAM, upper = PCE_RAM - 0x2000, second = sizeof(struct Vdc);
+	boot(code, sizeof code, vectors, PCE_SUPERGRAFX);
+	check("a SuperGrafx state, without a card's memory", (long) pceStateSize(p), (long) (header + sizeof p->s - spare));
+	p->s.ram[PCE_RAM - 1] = 0x5A;
+	p->s.vdc[1].vram[7] = 0x1234;
+	size_t size = pceSave(p, state);
+	p->s.ram[PCE_RAM - 1] = 0;
+	p->s.vdc[1].vram[7] = 0;
+	check("it loads", pceLoadState(p, state, size), 1);
+	check("with its upper RAM", p->s.ram[PCE_RAM - 1], 0x5A);
+	check("and its second display", p->s.vdc[1].vram[7], 0x1234);
+	boot(code, sizeof code, vectors, PCE_TURBOGRAFX);
+	check("a TurboGrafx state, smaller by what it hasn't", (long) pceStateSize(p),
+		(long) (header + sizeof p->s - spare - upper - second));
+	p->s.ram[0x1FFF] = 0x33;
+	p->s.backup[5] = 0x44;
+	p->s.vdc[0].vram[7] = 0x4321;
+	size = pceSave(p, state);
+	check("all of it written", (long) size, (long) pceStateSize(p));
+	p->s.ram[0x1FFF] = p->s.backup[5] = 0;
+	p->s.vdc[0].vram[7] = 0;
+	check("it loads", pceLoadState(p, state, size), 1);
+	check("with its RAM, saves and display", p->s.ram[0x1FFF] << 8 | p->s.backup[5], 0x3344);
+	check("and video RAM", p->s.vdc[0].vram[7], 0x4321);
+	check("cut short it's refused", pceLoadState(p, state, size - 1), 0);
+	// Version 2, the whole machine
+	uint32_t const version = 2, whole = sizeof p->s;
+	memcpy(state + 4, &version, 4);
+	memcpy(state + 12, &whole, 4);
+	memcpy(state + header, &p->s, sizeof p->s);
+	p->s.ram[0x1FFF] = 0;
+	p->s.vdc[0].vram[7] = 0;
+	check("a version 2 state loads", pceLoadState(p, state, header + sizeof p->s), 1);
+	check("with its RAM and video RAM", (long) p->s.ram[0x1FFF] << 16 | p->s.vdc[0].vram[7], 0x334321);
+	memset(card, 0xEA, sizeof card);
+	card[0x1FFF] = 0xE0;
+	pceLoad(p, card, 0x40 * 0x2000, PCE_PC_ENGINE);
+	check("a 512 KiB card's state has its memory", (long) pceStateSize(p), (long) (header + sizeof p->s - upper - second));
+}
+
 int main(void) {
 	p = calloc(1, sizeof *p);
 	if (!p) {
@@ -395,6 +440,7 @@ int main(void) {
 	lastLine();
 	banks();
 	superGrafx();
+	stateParts();
 	printf(bad ? "%u wrong\n" : "all as documented\n", bad);
 	pceUnload(p);
 	free(p);
