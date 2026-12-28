@@ -83,6 +83,7 @@ struct PceState {
 	uint8_t ram[PCE_RAM];
 	uint8_t backup[PCE_BACKUP];
 	struct Vdc vdc[2];
+	struct HuC6280Transfer transfer; // one that the frame's end stopped
 };
 
 // A Memory Base 128, if one is plugged in (see memorybase.c)
@@ -240,6 +241,8 @@ void pceLinkRebase(struct Pce* p, int32_t by);
 
 // Brings everything but the processor up to its clock
 void pceCatchUp(struct Pce* p, int32_t now);
+// Whether the frame has ended by now, though its lines may not have been run yet
+bool pceFrameOver(const struct Pce* p, int32_t now);
 // How far the processor may run before something else happens
 void pceSetLimit(struct Pce* p);
 uint8_t pceIoRead(struct Pce* p, struct HuC6280* c, uint32_t address);

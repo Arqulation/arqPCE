@@ -47,6 +47,13 @@
 #define HUC6280_PSG(m, c, r, v) ((void) 0)
 #endif
 
+// Whether a block transfer stops before its next byte. HUC6280_KEEP(m, t) is then given what's left, and the machine
+// has Transfer go on with it before the processor does anything else.
+#ifndef HUC6280_STOP
+#define HUC6280_STOP(m, c) false
+#define HUC6280_KEEP(m, t) ((void) 0)
+#endif
+
 // The timer's prescaler: 1024 of the clock divided by three
 #define HUC6280_TIMER_STEP (3 * 1024)
 // Longer than any instruction: a block transfer of 64 KiB at low speed, each byte held up by the display.
@@ -430,20 +437,10 @@ static inline void HUC6280_NAME(Branch)(HUC6280_BUS* m, struct HuC6280* c, bool 
 // Block transfers. A, X and Y are saved on the stack while they count. How each address
 // moves is one of huc6280.h's HUC6280_UP and on.
 
-static __attribute__((noinline)) void HUC6280_NAME(Block)(HUC6280_BUS* m, struct HuC6280* c, unsigned from, unsigned to) {
-	RD(c->pc);
-	IDLE(1);
-	PUSH(c->y);
-	PUSH(c->a);
-	PUSH(c->x);
-	uint16_t source = RD(c->pc++);
-	source |= RD(c->pc++) << 8;
-	uint16_t dest = RD(c->pc++);
-	dest |= RD(c->pc++) << 8;
-	uint16_t length = RD(c->pc++);
-	length |= RD(c->pc++) << 8;
-	IDLE(1);
-	unsigned turn = 0;
+static __attribute__((noinline)) void HUC6280_NAME(Transfer)(HUC6280_BUS* m, struct HuC6280* c, struct HuC6280Transfer t) {
+	unsigned const from = t.from, to = t.to;
+	uint16_t source = t.source, dest = t.dest, length = t.length;
+	unsigned turn = t.turn;
 	do {
 		MORE(6);
 		IDLE(1);
@@ -462,11 +459,32 @@ static __attribute__((noinline)) void HUC6280_NAME(Block)(HUC6280_BUS* m, struct
 		source = (uint16_t) (source + (from == HUC6280_UP ? 1 : from == HUC6280_DOWN ? -1 : from == HUC6280_FIXED ? 0 : turn ? -1 : 1));
 		dest = (uint16_t) (dest + (to == HUC6280_UP ? 1 : to == HUC6280_DOWN ? -1 : to == HUC6280_FIXED ? 0 : turn ? -1 : 1));
 		turn ^= 1;
-	} while (--length);
+		length--;
+		if (length && HUC6280_STOP(m, c)) {
+			HUC6280_KEEP(m, ((struct HuC6280Transfer) { source, dest, length, (uint8_t) from, (uint8_t) to, (uint8_t) turn, 0 }));
+			return;
+		}
+	} while (length);
 	IDLE(1);
 	c->x = PULL();
 	c->a = PULL();
 	c->y = PULL();
+}
+
+static __attribute__((noinline)) void HUC6280_NAME(Block)(HUC6280_BUS* m, struct HuC6280* c, unsigned from, unsigned to) {
+	RD(c->pc);
+	IDLE(1);
+	PUSH(c->y);
+	PUSH(c->a);
+	PUSH(c->x);
+	uint16_t source = RD(c->pc++);
+	source |= RD(c->pc++) << 8;
+	uint16_t dest = RD(c->pc++);
+	dest |= RD(c->pc++) << 8;
+	uint16_t length = RD(c->pc++);
+	length |= RD(c->pc++) << 8;
+	IDLE(1);
+	HUC6280_NAME(Transfer)(m, c, (struct HuC6280Transfer) { source, dest, length, (uint8_t) from, (uint8_t) to, 0, 0 });
 }
 
 #define A_IMM (ea = c->pc++)

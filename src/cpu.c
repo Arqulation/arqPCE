@@ -53,6 +53,12 @@ static inline void loop(struct Pce* p, struct HuC6280* c) {
 	*l = (struct PceLoop) { .registers = registers, .at = c->clock, .pc = c->pc, .s = c->s };
 }
 
+// A block transfer can take longer than a frame, and stops at the frame's end. The next frame's lines would be drawn
+// over this one's otherwise, before it's shown and without a state made between the two knowing of them.
+static inline bool stop(const struct Pce* p, const struct HuC6280* c) {
+	return c->clock >= p->limit && pceFrameOver(p, c->clock);
+}
+
 static void psg(struct Pce* p, int32_t now, unsigned r, uint8_t v) {
 	psgWrite(&p->s.psg, &p->psgFast, &p->s.mixer, (now + p->s.soundOffset) / 6, r, v);
 }
@@ -66,6 +72,8 @@ static void psg(struct Pce* p, int32_t now, unsigned r, uint8_t v) {
 #define HUC6280_OUT(m, c, before, v) pcePadsWrite(m, (c)->clock, before, v)
 #define HUC6280_LOOP(m, c) loop(m, c)
 #define HUC6280_PSG(m, c, r, v) psg(m, (c)->clock, r, v)
+#define HUC6280_STOP(m, c) stop(m, c)
+#define HUC6280_KEEP(m, t) ((m)->s.transfer = (t))
 #include "cpu/huc6280.inc"
 
 // Fast mode's: an instruction's cycles counted all at once
@@ -90,6 +98,18 @@ static __attribute__((noinline)) void runFast(struct Pce* p, struct HuC6280* c) 
 
 void pceCpuRun(struct Pce* p) {
 	struct HuC6280* const c = &p->s.cpu;
+	if (p->s.transfer.length) {
+		struct HuC6280Transfer const t = p->s.transfer;
+		p->s.transfer.length = 0;
+		if (p->mode == PCE_FAST) {
+			fastTransfer(p, c, t);
+		} else {
+			cpuTransfer(p, c, t);
+		}
+		if (p->s.transfer.length) {
+			return;
+		}
+	}
 	if (c->clock >= c->timerAt) {
 		cpuTimer(c);
 		pceSetLimit(p);

@@ -8,6 +8,7 @@
 
 #include "pce.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -373,7 +374,7 @@ static void lastLine(void) {
 			if (pass) {
 				different += c->clock != last[i].clock || c->pc != last[i].pc || p->s.line != last[i].line;
 			} else {
-				there += p->s.line == 262;
+				there += p->s.line == 256;
 				last[i].clock = c->clock;
 				last[i].pc = c->pc;
 				last[i].line = p->s.line;
@@ -381,18 +382,92 @@ static void lastLine(void) {
 		}
 	}
 	free(state);
-	check("frames that end on line 262 (some)", there > 0, 1);
+	check("frames of 1000 that stop at the picture's end", there, 1000);
 	check("with a state put back before each: frames different", different, 0);
 }
 
 // A state holds what the console it was made on has, and one made before that still loads
+static uint32_t picture(void) {
+	uint32_t h = 2166136261u;
+	for (unsigned y = 0; y < p->height; y++) {
+		for (unsigned x = 0; x < p->width; x++) {
+			h = (h ^ p->picture[y * p->pitch + x]) * 16777619u;
+		}
+	}
+	return h;
+}
+
+// Colours written without end by transfers that cross the frames' ends, each way there is to move an address. Two
+// frames run ahead and a state put back must change nothing of what's shown.
+static void longTransfers(void) {
+	static const uint8_t code[] = {
+		0xD4,             // CSH
+		0xA9, 0xFF, 0x53, 0x01, 0xA9, 0xF8, 0x53, 0x02, // TAM
+		0xA2, 0xFF, 0x9A, // stack
+		0xE3, 0x00, 0xE0, 0x04, 0x04, 0x00, 0x18, // TIA $E000, $0404, $1800
+		0xF3, 0x04, 0x04, 0x00, 0x30, 0x01, 0x0A, // TAI $0404, $3000, $0A01
+		0xD3, 0x00, 0xE4, 0x04, 0x04, 0x33, 0x13, // TIN $E400, $0404, $1333
+		0x73, 0x00, 0xE0, 0x00, 0x34, 0x00, 0x08, // TII $E000, $3400, $0800
+		0xC3, 0xFF, 0xEF, 0xFF, 0x3F, 0x77, 0x09, // TDD $EFFF, $3FFF, $0977
+		0xE6, 0x00,       // INC $00
+		0x80, 0xD9,       // back to the first
+	};
+	uint8_t program[0x1000];
+	for (unsigned i = 0; i < sizeof program; i++) {
+		program[i] = (uint8_t) (i * 167 >> 3);
+	}
+	memcpy(program, code, sizeof code);
+	program[0x180] = 0x40;
+	uint16_t const vectors[5] = { 0xE180, 0xE180, 0xE180, 0xE180, 0xE000 };
+	uint8_t* const state = malloc(pceStateSize(p));
+	uint32_t shown[300];
+	unsigned stopped = 0, pictures = 0, others = 0, late = 0;
+	uint8_t turns = 0;
+	for (unsigned mode = 0; mode < 2; mode++) {
+		p->mode = mode ? PCE_FAST : PCE_BALANCED;
+		for (unsigned pass = 0; pass < 2; pass++) {
+			boot(program, sizeof program, vectors, PCE_PC_ENGINE);
+			p->overscan = true;
+			for (unsigned i = 0; i < 300; i++) {
+				pceRunFrame(p);
+				uint32_t const h = picture();
+				if (!pass) {
+					shown[i] = h;
+					stopped += p->s.transfer.length != 0;
+					others += i && h != shown[i - 1];
+					late += p->s.line != 256;
+					continue;
+				}
+				pictures += h != shown[i];
+				size_t const size = pceSave(p, state);
+				pceRunFrame(p);
+				pceRunFrame(p);
+				pceLoadState(p, state, size);
+			}
+			if (!pass) {
+				turns = p->s.ram[0];
+			} else {
+				check("long transfers: rounds, with frames run ahead", p->s.ram[0], turns);
+			}
+		}
+	}
+	p->overscan = false;
+	p->mode = PCE_BALANCED;
+	free(state);
+	check("frames that end within one (some)", stopped > 100, 1);
+	check("whose pictures change (some)", others > 100, 1);
+	check("frames that go past the picture's end", late, 0);
+	check("with frames run ahead: pictures different", pictures, 0);
+}
+
 static void stateParts(void) {
+	size_t const all = offsetof(struct PceState, transfer) + sizeof p->s.transfer;
 	static const uint8_t code[] = { 0x80, 0xFE }; // BRA itself
 	static const uint16_t vectors[5] = { 0xE000, 0xE000, 0xE000, 0xE000, 0xE000 };
 	static uint8_t state[sizeof(struct PceState) + 64];
 	size_t const header = 16, spare = PCE_CARD_RAM, upper = PCE_RAM - 0x2000, second = sizeof(struct Vdc);
 	boot(code, sizeof code, vectors, PCE_SUPERGRAFX);
-	check("a SuperGrafx state, without a card's memory", (long) pceStateSize(p), (long) (header + sizeof p->s - spare));
+	check("a SuperGrafx state, without a card's memory", (long) pceStateSize(p), (long) (header + all - spare));
 	p->s.ram[PCE_RAM - 1] = 0x5A;
 	p->s.vdc[1].vram[7] = 0x1234;
 	size_t size = pceSave(p, state);
@@ -403,7 +478,7 @@ static void stateParts(void) {
 	check("and its second display", p->s.vdc[1].vram[7], 0x1234);
 	boot(code, sizeof code, vectors, PCE_TURBOGRAFX);
 	check("a TurboGrafx state, smaller by what it hasn't", (long) pceStateSize(p),
-		(long) (header + sizeof p->s - spare - upper - second));
+		(long) (header + all - spare - upper - second));
 	p->s.ram[0x1FFF] = 0x33;
 	p->s.backup[5] = 0x44;
 	p->s.vdc[0].vram[7] = 0x4321;
@@ -415,19 +490,29 @@ static void stateParts(void) {
 	check("with its RAM, saves and display", p->s.ram[0x1FFF] << 8 | p->s.backup[5], 0x3344);
 	check("and video RAM", p->s.vdc[0].vram[7], 0x4321);
 	check("cut short it's refused", pceLoadState(p, state, size - 1), 0);
-	// Version 2, the whole machine
-	uint32_t const version = 2, whole = sizeof p->s;
+	// Version 3, without the transfer a frame's end stopped: there's none to go on with
+	uint32_t version = 3;
+	uint32_t const kept = (uint32_t) (size - header - sizeof p->s.transfer);
+	memcpy(state + 4, &version, 4);
+	memcpy(state + 12, &kept, 4);
+	p->s.ram[0x1FFF] = 0;
+	p->s.transfer.length = 5;
+	check("a version 3 state loads", pceLoadState(p, state, size - sizeof p->s.transfer), 1);
+	check("with its RAM, and no transfer", (long) p->s.ram[0x1FFF] << 16 | p->s.transfer.length, 0x330000);
+	// Version 2, the whole machine but that
+	uint32_t const whole = offsetof(struct PceState, transfer);
+	version = 2;
 	memcpy(state + 4, &version, 4);
 	memcpy(state + 12, &whole, 4);
-	memcpy(state + header, &p->s, sizeof p->s);
+	memcpy(state + header, &p->s, whole);
 	p->s.ram[0x1FFF] = 0;
 	p->s.vdc[0].vram[7] = 0;
-	check("a version 2 state loads", pceLoadState(p, state, header + sizeof p->s), 1);
+	check("a version 2 state loads", pceLoadState(p, state, header + whole), 1);
 	check("with its RAM and video RAM", (long) p->s.ram[0x1FFF] << 16 | p->s.vdc[0].vram[7], 0x334321);
 	memset(card, 0xEA, sizeof card);
 	card[0x1FFF] = 0xE0;
 	pceLoad(p, card, 0x40 * 0x2000, PCE_PC_ENGINE);
-	check("a 512 KiB card's state has its memory", (long) pceStateSize(p), (long) (header + sizeof p->s - upper - second));
+	check("a 512 KiB card's state has its memory", (long) pceStateSize(p), (long) (header + all - upper - second));
 }
 
 int main(void) {
@@ -438,6 +523,7 @@ int main(void) {
 	interrupts();
 	lateTimer();
 	lastLine();
+	longTransfers();
 	banks();
 	superGrafx();
 	stateParts();

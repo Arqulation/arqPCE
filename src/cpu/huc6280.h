@@ -25,6 +25,13 @@ enum { HUC6280_UP, HUC6280_DOWN, HUC6280_FIXED, HUC6280_TURNS };
 
 #define HUC6280_NEVER INT32_MAX
 
+// A block transfer that the machine has stopped between two bytes: length is what's left of it, 0 if there is none
+struct HuC6280Transfer {
+	uint16_t source, dest, length;
+	uint8_t from, to; // HUC6280_UP and on
+	uint8_t turn, pad;
+};
+
 struct HuC6280 {
 	// The time, in ticks of the 21.48 MHz crystal. The machine may take the same number off every time
 	// here with Rebase, so it never runs out.

@@ -118,6 +118,12 @@ void pceCatchUp(struct Pce* p, int32_t now) {
 	pceSetLimit(p);
 }
 
+bool pceFrameOver(const struct Pce* p, int32_t now) {
+	const struct PceState* const s = &p->s;
+	int32_t const lines = FRAME_END - s->line + (s->line < FRAME_END ? 0 : s->longFrame ? 263 : 262);
+	return s->frameDone || now - s->lineAt >= lines * PCE_LINE;
+}
+
 // --- The bus ---
 
 void pceStore(struct Pce* p, struct HuC6280* c, unsigned n, uint8_t value) {
@@ -359,6 +365,7 @@ void pceReset(struct Pce* p) {
 	s->bank = 0;
 	s->backupOpen = false;
 	s->player = s->scan = 0;
+	s->transfer = (struct HuC6280Transfer) { 0 };
 	pceMap(p);
 	updateIrq(p);
 	if (p->cd) {
@@ -501,7 +508,7 @@ static void rebase(struct Pce* p) {
 static void step(struct Pce* p) {
 	struct PceState* const s = &p->s;
 	pceCpuRun(p);
-	// A block transfer can leave the processor frames ahead: the lines wait there for the next ones
+	// A block transfer can leave the processor many lines ahead
 	do {
 		int32_t const lineEnd = s->lineAt + PCE_LINE;
 		pceCatchUp(p, s->cpu.clock < lineEnd ? s->cpu.clock : lineEnd);
@@ -555,8 +562,9 @@ void pceEndRun(struct Pce* p) {
 // --- States ---
 
 #define STATE_MAGIC 0x45435041 // "APCE"
-#define STATE_VERSION 3
-#define STATE_VERSION_WHOLE 2 // held all of struct PceState, whatever the console
+#define STATE_VERSION 4
+// Older ones that still load: 3 was without struct PceState's transfer, and 2 held all of the rest whatever the console
+#define STATE_VERSION_WHOLE 2
 
 struct StateHeader {
 	uint32_t magic, version, model, size;
@@ -569,7 +577,8 @@ struct StateRun {
 // The runs of struct PceState a state holds, one after another. Left out is what this console can't reach: a
 // card's own memory unless it's a 512 KiB one, and outside a SuperGrafx the RAM above 8 KiB and the second
 // display.
-static unsigned stateRuns(const struct Pce* p, struct StateRun run[4]) {
+static unsigned stateRuns(const struct Pce* p, uint32_t version, struct StateRun run[5]) {
+	size_t const end = offsetof(struct PceState, transfer);
 	size_t at = 0;
 	unsigned n = 0;
 	if (p->romBanks != 0x40) {
@@ -582,19 +591,25 @@ static unsigned stateRuns(const struct Pce* p, struct StateRun run[4]) {
 		at = ram + PCE_RAM;
 		size_t const display = offsetof(struct PceState, vdc) + sizeof(struct Vdc);
 		run[n++] = (struct StateRun) { at, display - at };
-		at = sizeof(struct PceState);
+		at = end;
 	}
-	if (at < sizeof(struct PceState)) {
-		run[n++] = (struct StateRun) { at, sizeof(struct PceState) - at };
+	if (at < end) {
+		run[n++] = (struct StateRun) { at, end - at };
+	}
+	if (version >= STATE_VERSION) {
+		run[n++] = (struct StateRun) { end, sizeof p->s.transfer };
 	}
 	return n;
 }
 
 // How many bytes of struct PceState a state holds
-static size_t stateKept(const struct Pce* p) {
-	struct StateRun run[4];
+static size_t stateKept(const struct Pce* p, uint32_t version) {
+	if (version == STATE_VERSION_WHOLE) {
+		return offsetof(struct PceState, transfer);
+	}
+	struct StateRun run[5];
 	size_t size = 0;
-	for (unsigned i = 0, n = stateRuns(p, run); i < n; i++) {
+	for (unsigned i = 0, n = stateRuns(p, version, run); i < n; i++) {
 		size += run[i].size;
 	}
 	return size;
@@ -602,7 +617,7 @@ static size_t stateKept(const struct Pce* p) {
 
 // With a CD-ROM² unit, its state follows, and what has been written of an Arcade Card's memory
 size_t pceStateSize(const struct Pce* p) {
-	size_t size = sizeof(struct StateHeader) + stateKept(p);
+	size_t size = sizeof(struct StateHeader) + stateKept(p, STATE_VERSION);
 	if (p->cd) {
 		size += sizeof(struct CdState);
 		if (p->cd->arcadeRam) {
@@ -652,6 +667,10 @@ static void tidy(struct Pce* p) {
 	s->player = s->player > PCE_PLAYERS ? PCE_PLAYERS : s->player;
 	s->mouseStep &= 3;
 	s->bank &= 3;
+	s->transfer.from &= 3;
+	s->transfer.to &= 3;
+	s->transfer.turn &= 1;
+	s->transfer.pad = 0;
 	pceCpuLoaded(p);
 	psgLoaded(&s->psg);
 	mixerLoaded(&s->mixer);
@@ -665,12 +684,12 @@ static void tidy(struct Pce* p) {
 
 size_t pceSave(struct Pce* p, uint8_t* data) {
 	tidy(p);
-	struct StateHeader const h = { STATE_MAGIC, STATE_VERSION, kind(p), (uint32_t) stateKept(p) };
+	struct StateHeader const h = { STATE_MAGIC, STATE_VERSION, kind(p), (uint32_t) stateKept(p, STATE_VERSION) };
 	uint8_t* at = data;
 	memcpy(at, &h, sizeof h);
 	at += sizeof h;
-	struct StateRun run[4];
-	for (unsigned i = 0, n = stateRuns(p, run); i < n; i++) {
+	struct StateRun run[5];
+	for (unsigned i = 0, n = stateRuns(p, STATE_VERSION, run); i < n; i++) {
 		memcpy(at, (const uint8_t*) &p->s + run[i].at, run[i].size);
 		at += run[i].size;
 	}
@@ -698,8 +717,8 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	}
 	memcpy(&h, data, sizeof h);
 	bool const whole = h.version == STATE_VERSION_WHOLE;
-	size_t const kept = whole ? sizeof p->s : stateKept(p);
-	if (h.magic != STATE_MAGIC || (!whole && h.version != STATE_VERSION) || h.model != kind(p) || h.size != kept) {
+	size_t const kept = stateKept(p, h.version);
+	if (h.magic != STATE_MAGIC || h.version < STATE_VERSION_WHOLE || h.version > STATE_VERSION || h.model != kind(p) || h.size != kept) {
 		return false;
 	}
 	size_t need = sizeof h + kept + (p->cd ? sizeof p->cd->s : 0);
@@ -732,12 +751,13 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	}
 	struct PceState* const s = &p->s;
 	bool const centred = s->psg.centred;
+	s->transfer = (struct HuC6280Transfer) { 0 };
 	if (whole) {
-		memcpy(s, data + sizeof h, sizeof *s);
+		memcpy(s, data + sizeof h, kept);
 	} else {
 		const uint8_t* from = data + sizeof h;
-		struct StateRun run[4];
-		for (unsigned i = 0, n = stateRuns(p, run); i < n; i++) {
+		struct StateRun run[5];
+		for (unsigned i = 0, n = stateRuns(p, h.version, run); i < n; i++) {
 			memcpy((uint8_t*) s + run[i].at, from, run[i].size);
 			from += run[i].size;
 		}
