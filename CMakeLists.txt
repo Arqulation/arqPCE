@@ -13,6 +13,7 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 set(CORE_SOURCES
 	src/pce.c
 	src/memorybase.c
+	src/hes.c
 	src/farlink.c
 	src/link.c
 	src/cpu.c
@@ -113,7 +114,7 @@ target_link_libraries(psgtest arq_pce)
 # The libretro core, with Arqulators' libretro pieces (core options) and RetroArch's archive reading for
 # games in a .zip or .7z (arqulators-archive)
 find_package(Threads REQUIRED)
-add_library(arq_pce_libretro SHARED libretro/libretro.c libretro/discs.c libretro/pcfx.c)
+add_library(arq_pce_libretro SHARED libretro/libretro.c libretro/discs.c libretro/extras.c libretro/pcfx.c)
 if(ANDROID)
 	set_target_properties(arq_pce_libretro PROPERTIES OUTPUT_NAME arq_pce_libretro_android)
 endif()
@@ -125,7 +126,7 @@ target_link_options(arq_pce_libretro PRIVATE -Wl,--version-script=${ARQULATORS_L
 option(ARQ_PCE_APP "Build arq_pce, the standalone SDL2 app" OFF)
 if(ARQ_PCE_APP)
 	arqulators_app(arq_pce-app DESCRIPTOR ${CMAKE_CURRENT_SOURCE_DIR}/app.cmake
-		SOURCES libretro/libretro.c libretro/discs.c libretro/pcfx.c app/hooks.c arqulators/app/hooks/cdreader.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
+		SOURCES libretro/libretro.c libretro/discs.c libretro/extras.c libretro/pcfx.c app/hooks.c arqulators/app/hooks/cdreader.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/libretro
 		LIBS arq_pce arqulators-libretro arqulators-disc arqulators-archive Threads::Threads)
 endif()
 
@@ -133,6 +134,12 @@ endif()
 add_executable(coretest tests/coretest.c)
 target_include_directories(coretest PRIVATE arqulators/libretro)
 target_link_libraries(coretest ZLIB::ZLIB dl)
+
+# What the core adds to the console: turbo buttons, cheats and the rest
+add_executable(extratest tests/extratest.c)
+target_include_directories(extratest PRIVATE arqulators/libretro)
+target_link_libraries(extratest dl)
+add_dependencies(extratest arq_pce_libretro)
 
 # The tests that need no files of anyone else's: ctest --test-dir build
 enable_testing()
@@ -156,3 +163,4 @@ add_test(NAME pads COMMAND padtest)
 add_test(NAME link COMMAND linktest)
 add_test(NAME chips COMMAND chiptest)
 add_test(NAME cd COMMAND cdtest)
+add_test(NAME extras COMMAND extratest $<TARGET_FILE:arq_pce_libretro>)

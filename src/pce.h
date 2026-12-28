@@ -124,6 +124,13 @@ struct Pce {
 	struct MemoryBase* base; // or NULL
 	enum PceModel model;
 	enum PceMode mode;
+	int32_t fastCycle; // ticks a cycle at high speed: 3, or fewer than the console's (pceSetSpeed)
+	struct PceHes { // a music file is loaded, not a card (see hes.c)
+		bool on;
+		uint8_t song; // the one a reset starts
+		uint16_t request;
+		uint8_t mpr[8];
+	} hes;
 	uint8_t* rom; // rounded up to whole 8 KiB banks
 	unsigned romBanks;
 	bool bigCard;
@@ -139,6 +146,7 @@ struct Pce {
 
 	// How the picture is shown: everything a television's tube could show, or only the display
 	bool overscan;
+	bool everySprite; // more than the chip's 16 on a line are drawn, though the program is told of too many all the same
 	bool unseen; // nobody will see this frame (a frontend runs one ahead of what it shows): no picture is made
 
 	// The last frame: 0RGB8888, pitch pixels a row
@@ -176,6 +184,12 @@ struct Pce {
 
 // The game is copied. False if it isn't one.
 bool pceLoad(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model);
+// The same with no guess at what kind of dump it is
+bool pceLoadPlain(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model);
+// A HES music file, and one of its songs
+bool hesIs(const uint8_t* data, size_t size);
+bool hesLoad(struct Pce* p, const uint8_t* data, size_t size);
+void hesPlay(struct Pce* p, uint8_t song);
 // Plugs a CD-ROM² unit in, for a card just loaded: a System Card, which starts its disc, or any other.
 // disc may be NULL, for an open tray, and is copied; its image stays the caller's.
 bool pceAddCd(struct Pce* p, const struct PceDisc* disc, enum PceCdMemory memory);
@@ -218,6 +232,13 @@ unsigned pceFarReruns(const struct PceFar* f);
 // The sound generator's version: the HuC6280A of later machines doesn't click when a level changes
 void pceSetCentredSound(struct Pce* p, bool centred);
 
+// How many ticks the processor's fast cycle takes: 3 on the console, 2 or 1 for one that does more in the same time.
+// Nothing else gets faster. A state is the same whichever it is.
+void pceSetSpeed(struct Pce* p, int32_t ticks);
+// A cheat's: a byte at an address of the processor's 2 MiB. In a card's program it stays, and *undo is where (else
+// NULL), with what was there. False if there's no memory.
+bool pcePoke(struct Pce* p, uint32_t address, uint8_t value, uint8_t** undo, uint8_t* was);
+
 // As much as one takes at most
 size_t pceStateSize(const struct Pce* p);
 // How much this one takes. Only between frames, as is loading one
@@ -249,6 +270,8 @@ uint8_t pceIoRead(struct Pce* p, struct HuC6280* c, uint32_t address);
 void pceIoWrite(struct Pce* p, struct HuC6280* c, uint32_t address, uint8_t value);
 void pceStore(struct Pce* p, struct HuC6280* c, unsigned n, uint8_t value);
 void pceMap(struct Pce* p);
+void hesStart(struct Pce* p);
+uint8_t hesWait(uint32_t address);
 
 void pceCpuRun(struct Pce* p);
 #ifdef PCE_TRACE
@@ -257,6 +280,7 @@ void pceTrace(struct Pce* p);
 void traceIo(const struct Pce* p, uint32_t address, uint8_t value, bool write);
 #endif
 void pceCpuReset(struct Pce* p);
+void pceCpuSpeed(struct Pce* p);
 void pceCpuRebase(struct Pce* p, int32_t by);
 void pceCpuLoaded(struct Pce* p);
 void pceCpuIrq(struct Pce* p, unsigned line, bool active, int32_t at);

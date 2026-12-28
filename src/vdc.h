@@ -59,6 +59,7 @@ struct Vdc {
 	uint16_t readBuffer;
 	// The interrupt output, and when it last changed
 	bool irq;
+	bool everySprite; // given like pace: a line's sprites past the 16th are drawn too
 	int32_t irqAt;
 	// When the memory access that the processor last asked for is done
 	int32_t busyUntil;

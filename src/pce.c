@@ -248,7 +248,7 @@ uint8_t pceIoRead(struct Pce* p, struct HuC6280* c, uint32_t a) {
 		return v;
 	}
 	case 7:
-		return 0xFF;
+		return p->hes.on ? hesWait(a) : 0xFF;
 	default:
 		return pceCpuHardwareRead(p, a);
 	}
@@ -374,6 +374,9 @@ void pceReset(struct Pce* p) {
 	}
 	psgPowerOn(&s->psg);
 	pceCpuReset(p);
+	if (p->hes.on) {
+		hesStart(p);
+	}
 }
 
 static void powerOn(struct Pce* p) {
@@ -403,11 +406,11 @@ static uint8_t mirrored(uint8_t b) {
 	return (uint8_t) ((b & 0xAA) >> 1 | (b & 0x55) << 1);
 }
 
-bool pceLoad(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model) {
+static bool load(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model, bool plain) {
 	mixerInit();
 	pceUnload(p);
 	// Some copiers put 512 bytes of their own first
-	if (size % 0x2000 == 512) {
+	if (!plain && size % 0x2000 == 512) {
 		rom += 512;
 		size -= 512;
 	}
@@ -423,7 +426,7 @@ bool pceLoad(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model
 	memcpy(p->rom, rom, size);
 	// A TurboGrafx-16 card's data lines are the other way round, and so are some of their dumps. A program
 	// starts in the bank that holds its reset vector, from $E000 up, which says which way this is.
-	if (p->rom[0x1FFF] < 0xE0 && mirrored(p->rom[0x1FFF]) >= 0xE0) {
+	if (!plain && p->rom[0x1FFF] < 0xE0 && mirrored(p->rom[0x1FFF]) >= 0xE0) {
 		for (size_t i = 0; i < size; i++) {
 			p->rom[i] = mirrored(p->rom[i]);
 		}
@@ -437,12 +440,21 @@ bool pceLoad(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model
 		p->rows[i].dot = 4;
 	}
 	p->width = 0;
+	p->fastCycle = p->fastCycle ? p->fastCycle : 3;
 	p->frameRate = PCE_CLOCK / (PCE_LINE * 263.0);
 	powerOn(p);
 	// Empty, as the CD-ROM unit's own program leaves it: a mark, where it ends, and where the next save goes
 	static const uint8_t empty[8] = { 'H', 'U', 'B', 'M', 0x00, 0x88, 0x10, 0x80 };
 	memcpy(p->s.backup, empty, sizeof empty);
 	return true;
+}
+
+bool pceLoad(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model) {
+	return load(p, rom, size, model, false);
+}
+
+bool pceLoadPlain(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel model) {
+	return load(p, rom, size, model, true);
 }
 
 bool pceAddCd(struct Pce* p, const struct PceDisc* disc, enum PceCdMemory memory) {
@@ -480,10 +492,38 @@ void pceUnload(struct Pce* p) {
 	free(p->rom);
 	p->rom = NULL;
 	p->romBanks = 0;
+	p->hes.on = false;
 }
 
 void pceSetCentredSound(struct Pce* p, bool centred) {
 	p->s.psg.centred = centred;
+}
+
+void pceSetSpeed(struct Pce* p, int32_t ticks) {
+	p->fastCycle = ticks;
+	pceCpuSpeed(p);
+}
+
+bool pcePoke(struct Pce* p, uint32_t address, uint8_t value, uint8_t** undo, uint8_t* was) {
+	unsigned const bank = address >> 13, at = address & 0x1FFF;
+	*undo = NULL;
+	if (bank > 255) {
+		return false;
+	}
+	if (p->write[bank]) {
+		p->write[bank][at] = value;
+		return true;
+	}
+	if (!p->read[bank]) {
+		return false;
+	}
+	uint8_t* const rom = p->rom + (p->read[bank] - p->rom) + at;
+	if (*rom != value) {
+		*undo = rom;
+		*was = *rom;
+		*rom = value;
+	}
+	return true;
 }
 
 // The clock starts again from 0 at the start of the line it's in
@@ -519,6 +559,7 @@ void pceRunFrame(struct Pce* p) {
 	struct PceState* const s = &p->s;
 	s->frameDone = false;
 	p->soundFrames = 0;
+	s->vdc[0].everySprite = s->vdc[1].everySprite = p->everySprite;
 	s->vdc[0].pace = s->vdc[1].pace = (uint8_t) p->mode;
 	pceSetLimit(p);
 	while (!s->frameDone) {
@@ -531,6 +572,7 @@ void pceRunFrame(struct Pce* p) {
 
 void pceRunTo(struct Pce* p, int64_t clock) {
 	struct PceState* const s = &p->s;
+	s->vdc[0].everySprite = s->vdc[1].everySprite = p->everySprite;
 	s->vdc[0].pace = s->vdc[1].pace = (uint8_t) p->mode;
 	p->stopping = true;
 	p->stop = (int32_t) clock;
@@ -707,6 +749,7 @@ size_t pceSave(struct Pce* p, uint8_t* data) {
 	if (p->base) {
 		at += memoryBaseSave(p->base, at);
 	}
+	pceCpuSpeed(p);
 	return (size_t) (at - data);
 }
 
@@ -771,6 +814,7 @@ bool pceLoadState(struct Pce* p, const uint8_t* data, size_t size) {
 	if (p->base) {
 		memoryBaseLoad(p->base, data + baseAt, size - baseAt);
 	}
+	pceCpuSpeed(p);
 	pceMap(p);
 	videoColours(p);
 	return true;

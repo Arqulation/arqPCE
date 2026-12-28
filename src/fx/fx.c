@@ -337,6 +337,17 @@ static inline void told(struct Fx* f, uint32_t a, unsigned size) {
 #endif
 }
 
+bool fxPoke(struct Fx* f, uint32_t address, uint8_t value) {
+	if (address >= sizeof f->s.ram) {
+		return false;
+	}
+	if (f->s.ram[address] != value) {
+		f->s.ram[address] = value;
+		told(f, address, 1);
+	}
+	return true;
+}
+
 #define ACCESS(bits, type) \
 	static inline uint32_t ld##bits(struct Fx* f, uint32_t a) { \
 		type v; \
@@ -528,6 +539,7 @@ static void lineTo(struct Fx* f, int32_t now) {
 void fxRunFrame(struct Fx* f) {
 	struct FxState* const s = &f->s;
 	s->frameDone = false;
+	s->vdc[0].everySprite = s->vdc[1].everySprite = f->everySprite;
 	f->stale = f->loop.changed = true; // the clock started again, and a disc may have been changed
 	updateIrq(f);
 	setLimit(f);

@@ -162,22 +162,31 @@ static void fetchBackground(struct Vdc* v, int32_t dot) {
 
 enum { CELL_FLIP = 1, CELL_FRONT = 2, CELL_ZERO = 4, CELL_UPPER = 8 };
 
+static inline void cellPlanes(const struct Vdc* v, const struct VdcCell* c, uint16_t p[4]) {
+	if (v->cellDots == 4 && (v->access & 0xC) == 4) {
+		// Two planes only, which the pattern code's low bit picks
+		unsigned const upper = c->flags & CELL_UPPER ? 2 : 0;
+		p[upper ^ 2] = p[(upper ^ 2) + 1] = 0;
+		p[upper] = fetch(v, (uint16_t) (c->address + 16 * upper));
+		p[upper + 1] = fetch(v, (uint16_t) (c->address + 16 * upper + 16));
+	} else {
+		for (unsigned i = 0; i < 4; i++) {
+			p[i] = fetch(v, (uint16_t) (c->address + 16 * i));
+		}
+	}
+}
+
+static inline unsigned cellColour(const struct VdcCell* c, const uint16_t p[4], unsigned i) {
+	unsigned const bit = c->flags & CELL_FLIP ? i : 15 - i;
+	return (p[0] >> bit & 1) | (p[1] >> bit & 1) << 1 | (p[2] >> bit & 1) << 2 | (p[3] >> bit & 1) << 3;
+}
+
 // The sprite cells fetched by now, into the next line's dots. An earlier sprite's dots stay.
 static void fetchSprites(struct Vdc* v, int32_t now) {
 	while (v->cellsFetched < v->cellCount && now - v->cellsAt >= (v->cellsFetched + 1) * v->cellDots * v->dot) {
 		const struct VdcCell* const c = &v->cells[v->cellsFetched++];
 		uint16_t p[4];
-		if (v->cellDots == 4 && (v->access & 0xC) == 4) {
-			// Two planes only, which the pattern code's low bit picks
-			unsigned const upper = c->flags & CELL_UPPER ? 2 : 0;
-			p[upper ^ 2] = p[(upper ^ 2) + 1] = 0;
-			p[upper] = fetch(v, (uint16_t) (c->address + 16 * upper));
-			p[upper + 1] = fetch(v, (uint16_t) (c->address + 16 * upper + 16));
-		} else {
-			for (unsigned i = 0; i < 4; i++) {
-				p[i] = fetch(v, (uint16_t) (c->address + 16 * i));
-			}
-		}
+		cellPlanes(v, c, p);
 		if (!(p[0] | p[1] | p[2] | p[3])) {
 			continue;
 		}
@@ -185,8 +194,7 @@ static void fetchSprites(struct Vdc* v, int32_t now) {
 			c->colour << 4);
 		for (unsigned i = 0; i < 16; i++) {
 			int const x = c->x + (int) i;
-			unsigned const bit = c->flags & CELL_FLIP ? i : 15 - i;
-			unsigned const colour = (p[0] >> bit & 1) | (p[1] >> bit & 1) << 1 | (p[2] >> bit & 1) << 2 | (p[3] >> bit & 1) << 3;
+			unsigned const colour = cellColour(c, p, i);
 			if (!colour || x < 0 || x >= VDC_MAX_DOTS) {
 				continue;
 			}
@@ -200,44 +208,85 @@ static void fetchSprites(struct Vdc* v, int32_t now) {
 	}
 }
 
+// The cells of the table's entry i on the line raster: none, one or two
+static inline unsigned cellsOf(const struct Vdc* v, unsigned i, uint16_t raster, struct VdcCell cell[2]) {
+	const uint16_t* const s = v->sat + 4 * i;
+	unsigned const rows = s[3] >> 12 & 3;
+	unsigned const height = rows == 0 ? 16 : rows == 1 ? 32 : 64;
+	unsigned row = (uint16_t) (raster - (s[0] & 0x3FF)) & 0x3FF;
+	if (row >= height) {
+		return 0;
+	}
+	if (s[3] & 0x8000) {
+		row = height - 1 - row;
+	}
+	unsigned const wide = s[3] >> 8 & 1;
+	unsigned code = s[2] >> 1 & 0x3FF;
+	code &= ~(wide | (rows == 0 ? 0 : rows == 1 ? 2 : 6));
+	code |= row >> 4 << 1;
+	bool const flip = s[3] & 0x800;
+	for (unsigned half = 0; half <= wide; half++) {
+		cell[half] = (struct VdcCell) {
+			.address = (uint16_t) ((code | (half ^ (flip && wide))) << 6 | (row & 15)),
+			.x = (int16_t) ((s[1] & 0x3FF) - 32 + 16 * half),
+			.colour = s[3] & 15,
+			.flags = (uint8_t) ((flip ? CELL_FLIP : 0) | (s[3] & 0x80 ? CELL_FRONT : 0) | (i == 0 ? CELL_ZERO : 0) |
+				(s[2] & 1 ? CELL_UPPER : 0)),
+		};
+	}
+	return wide + 1;
+}
+
+// A narrow display ends before the whole table is looked at
+static inline unsigned entriesSeen(const struct Vdc* v) {
+	unsigned const looked = v->width / 4 + 1;
+	return looked < 64 ? looked : 64;
+}
+
 // Finds the sprites of the line raster, one table entry every four dots from the line's first fetch
 static void findSprites(struct Vdc* v, uint16_t raster) {
 	static const uint8_t cellDots[4] = { 4, 4, 8, 16 };
 	v->cellCount = v->cellsFetched = 0;
 	v->cellDots = cellDots[v->access >> 2 & 3];
-	// A narrow display ends before the whole table is looked at
-	unsigned const looked = v->width / 4 + 1;
-	unsigned const entries = looked < 64 ? looked : 64;
+	unsigned const entries = entriesSeen(v);
 	for (unsigned i = 0; i < entries; i++) {
-		const uint16_t* const s = v->sat + 4 * i;
-		unsigned const rows = s[3] >> 12 & 3;
-		unsigned const height = rows == 0 ? 16 : rows == 1 ? 32 : 64;
-		unsigned row = (uint16_t) (raster - (s[0] & 0x3FF)) & 0x3FF;
-		if (row >= height) {
-			continue;
-		}
-		if (s[3] & 0x8000) {
-			row = height - 1 - row;
-		}
-		unsigned const wide = s[3] >> 8 & 1;
-		unsigned code = s[2] >> 1 & 0x3FF;
-		code &= ~(wide | (rows == 0 ? 0 : rows == 1 ? 2 : 6));
-		code |= row >> 4 << 1;
-		for (unsigned half = 0; half <= wide; half++) {
+		struct VdcCell cell[2];
+		unsigned const cells = cellsOf(v, i, raster, cell);
+		for (unsigned n = 0; n < cells; n++) {
 			if (v->cellCount == 16) {
 				if (v->reg[CR] & CR_OVERFLOW) {
 					v->at[VDC_OVER] = dotTime(v, v->start + 4 * (int32_t) i + 4);
 				}
 				return;
 			}
-			bool const flip = s[3] & 0x800;
-			v->cells[v->cellCount++] = (struct VdcCell) {
-				.address = (uint16_t) ((code | (half ^ (flip && wide))) << 6 | (row & 15)),
-				.x = (int16_t) ((s[1] & 0x3FF) - 32 + 16 * half),
-				.colour = s[3] & 15,
-				.flags = (uint8_t) ((flip ? CELL_FLIP : 0) | (s[3] & 0x80 ? CELL_FRONT : 0) | (i == 0 ? CELL_ZERO : 0) |
-					(s[2] & 1 ? CELL_UPPER : 0)),
-			};
+			v->cells[v->cellCount++] = cell[n];
+		}
+	}
+}
+
+// everySprite: the line's cells that the chip left out, all but the first ones, as the line starts. They come behind
+// the others, take no time and meet nothing, so a program can't tell.
+static void drawOthers(struct Vdc* v, unsigned first) {
+	unsigned const entries = entriesSeen(v);
+	unsigned count = 0;
+	for (unsigned i = 0; i < entries; i++) {
+		struct VdcCell cell[2];
+		unsigned const cells = cellsOf(v, i, v->raster, cell);
+		for (unsigned n = 0; n < cells; n++) {
+			if (count++ < first) {
+				continue;
+			}
+			uint16_t p[4];
+			cellPlanes(v, &cell[n], p);
+			uint16_t const base = (uint16_t) (VDC_SPRITE | (cell[n].flags & CELL_FRONT ? 0x200 : 0) | cell[n].colour << 4);
+			for (unsigned k = 0; k < 16; k++) {
+				int const x = cell[n].x + (int) k;
+				unsigned const colour = cellColour(&cell[n], p, k);
+				if (colour && x >= 0 && x < VDC_MAX_DOTS && !v->sprites[x]) {
+					v->sprites[x] = (uint16_t) (base | colour);
+					v->hasSprites = true;
+				}
+			}
 		}
 	}
 }
@@ -307,10 +356,12 @@ static inline bool nextIsFirst(const struct Vdc* v) {
 static void event(struct Vdc* v, enum VdcEvent which, int32_t at) {
 	v->at[which] = VDC_NEVER;
 	switch (which) {
-	case VDC_LATCH:
+	case VDC_LATCH: {
+		bool const full = v->cellCount == 16;
 		// Sprites still to be fetched as the line starts aren't shown, and count as too many
 		fetchSprites(v, at);
-		if (v->cellsFetched < v->cellCount) {
+		bool const late = v->cellsFetched < v->cellCount;
+		if (late) {
 			v->cellCount = v->cellsFetched;
 			if (v->reg[CR] & CR_OVERFLOW) {
 				raise(v, VDC_OVERFLOW, at);
@@ -323,6 +374,9 @@ static void event(struct Vdc* v, enum VdcEvent which, int32_t at) {
 			}
 			v->hasSprites = v->nextHasSprites;
 			v->nextHasSprites = false;
+		}
+		if (v->everySprite && (full || late) && v->shown) {
+			drawOthers(v, v->cellCount);
 		}
 		v->control = v->reg[CR];
 		if (v->first) {
@@ -361,6 +415,7 @@ static void event(struct Vdc* v, enum VdcEvent which, int32_t at) {
 			}
 		}
 		break;
+	}
 	case VDC_SCROLL: {
 		v->scrollX = v->reg[BXR] & 0x3FF;
 		bool const nextShown = (v->phase == VDC_DISPLAY && v->left > 1) || nextIsFirst(v);
@@ -733,6 +788,7 @@ void vdcLoaded(struct Vdc* v, int32_t now) {
 	v->dot = v->dot == 4 || v->dot == 3 || v->dot == 2 ? v->dot : 4;
 	v->select &= 31;
 	v->pace = 0;
+	v->everySprite = false;
 	v->phase &= 3;
 	v->left = v->left ? v->left : 1;
 	v->scrollX &= 0x3FF;

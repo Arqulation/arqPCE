@@ -19,6 +19,7 @@
 //   --hash           a hash of every frame's picture and sound, and one of the lot
 //   --memory         hash the processor, its memory and the display's instead: what a program works with
 //   --states         saves and loads the state every frame, which must change nothing
+//   --every-sprite   no limit of 16 on a line
 //   --overscan       everything a television shows
 //   --time           how long it took
 //   --moves          how much happens in the second half: changed pictures, different pictures, sound, commands
@@ -121,7 +122,7 @@ int main(int argc, char** argv) {
 	unsigned frames = 600;
 	enum PceModel model = PCE_PC_ENGINE;
 	enum PceMode mode = PCE_EXACT;
-	bool hash = false, states = false, timed = false, overscan = false, every = false, memory = false;
+	bool hash = false, states = false, timed = false, overscan = false, everySprite = false, every = false, memory = false;
 	const char* path = NULL;
 	const char* wav = NULL;
 	const char* cd = NULL;
@@ -177,6 +178,8 @@ int main(int argc, char** argv) {
 			hash = memory = true;
 		} else if (!strcmp(a, "--states")) {
 			states = true;
+		} else if (!strcmp(a, "--every-sprite")) {
+			everySprite = true;
 		} else if (!strcmp(a, "--overscan")) {
 			overscan = true;
 		} else if (!strcmp(a, "--time")) {
@@ -217,6 +220,7 @@ int main(int argc, char** argv) {
 	}
 	p->mode = mode;
 	p->overscan = overscan;
+	p->everySprite = everySprite;
 	p->port[0] = PCE_PAD;
 	if (play) {
 		p->port[1] = PCE_PAD;

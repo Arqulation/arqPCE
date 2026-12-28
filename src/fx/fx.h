@@ -144,6 +144,7 @@ struct Fx {
 	// Nobody will see this frame: a frontend runs one ahead of what it shows. It has no picture made, and its strips
 	// are only read past; what's needed to make the last two whole afterwards is kept.
 	bool unseen;
+	bool everySprite; // more than 16 on a line are drawn (../vdc.h)
 	struct FxLate {
 		bool wanted;
 		uint8_t tables[2][64], scale;
@@ -177,6 +178,8 @@ struct Fx {
 void fxInsert(struct Fx* f, const struct PceDisc* disc);
 bool fxLoad(struct Fx* f, const uint8_t* bios, size_t size);
 void fxReset(struct Fx* f);
+// A cheat's: a byte of the main memory
+bool fxPoke(struct Fx* f, uint32_t address, uint8_t value);
 void fxRunFrame(struct Fx* f);
 // Between frames
 size_t fxStateSize(void);

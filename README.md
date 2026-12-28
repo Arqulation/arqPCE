@@ -47,6 +47,8 @@ QEMU, and on a Raspberry Pi 5 it runs the 20 PC-FX discs the same with its recom
 ## What it opens
 
 - **HuCards**: `.pce` for the PC Engine and TurboGrafx-16, `.sgx` for the SuperGrafx. They need no BIOS.
+- **Music**: `.hes`, the sound programs of games. Left and right pick the song, up and down go by ten, and Run starts
+  it again.
 - **Discs**: `.cue`, `.chd`, `.ccd`, `.mds`, `.iso` and `.ecm`, and an `.m3u` that lists a game's discs.
 - Either inside a `.zip` or `.7z`.
 
@@ -67,13 +69,17 @@ A PC-FX disc is known by itself, and needs that console's BIOS there instead: `p
 
 ## Options
 
-- **System**: Mode, Console and System Card. Exact does everything when the console does. Balanced draws the picture a
-  line at a time. Fast also counts the processor's time an instruction at a time, and leaves out its waits
-  for the display. States load in any of them. Nearly all American games refuse to run with Console set to PC Engine; Automatic plays both.
-- **Video**: Crop Borders.
+- **System**: Mode, Console, System Card and Overclock. Exact does everything when the console does. Balanced draws
+  the picture a line at a time. Fast also counts the processor's time an instruction at a time, and leaves out its
+  waits for the display. States load in any of them. Nearly all American games refuse to run with Console set to PC
+  Engine; Automatic plays both. Overclock gives the processor 1.5 or 3 times the cycles in the same time, which takes
+  out slowdown; some games go wrong with it.
+- **Video**: Crop Borders, and Sprite Limit: No Limit draws what the console leaves out past 16 sprites on a line. The
+  game can't tell.
 - **Audio**: Sound Chip, the first consoles' HuC6280 or the later HuC6280A. CD Volume and ADPCM Volume.
-- **Input**: Multitap, Left Stick as D-Pad (on unless it's turned off) and Mouse Speed. Each player's controller is
-  picked in the frontend: a two-button pad, a six-button pad or a mouse.
+- **Input**: Multitap, Turbo Buttons and Turbo Period, Run + Select Reset (off: the two together don't start a game
+  again), Left Stick as D-Pad (on unless it's turned off) and Mouse Speed. Each player's controller is picked in the
+  frontend: a two-button pad, a six-button pad or a mouse.
 - **Link**: Link Mode, the handheld consoles' cable, for the HuCards with a mode for it. Together runs two consoles with
   the same card, the second on controller 2 or netplay's second player. Separate runs one on each of two devices, joined
   by netplay (docs/OPEN.md says what that costs). Only the first console's saves are kept. Screen
@@ -81,14 +87,21 @@ A PC-FX disc is known by itself, and needs that console's BIOS there instead: `p
 - **Media and Saves**: CD-ROM Memory (an Arcade Card, a Super System Card or neither), Memory Base 128, Disc Speed,
   and how discs in archives are read. The Memory Base 128 is a 128 KB save unit that some later discs can use; each
   game's is kept in its `.rtc` file, and the console's own saves in `.srm`.
-  A PC-FX has its 128 KB backup cartridge plugged in, already formatted; its saves are in the `.srm` after the console's own.
+  A PC-FX has its 128 KB backup cartridge plugged in, already formatted; its saves are in the `.srm` after the
+  console's own.
 
-With a PC-FX disc only the volumes, Left Stick as D-Pad, Mouse Speed, Disc Speed and Archives apply, so the others
-aren't listed.
+With a PC-FX disc only the volumes, Sprite Limit, Turbo Buttons, Run + Select Reset, Left Stick as D-Pad, Mouse Speed,
+Disc Speed and Archives apply, so the others aren't listed.
 
 On 64-bit ARM, 32-bit ARM (ARMv7) and x86-64 a PC-FX game's program is recompiled, which changes its
 speed and nothing else: a state is the same to the byte. `ARQPCE_JIT=0` in the environment turns that off. Other
 processors run it an instruction at a time.
+
+## Cheats
+
+Codes are an address and a byte in hex, `1F1218:09`, or several joined by `+`, as in RetroArch's cheat files for these
+consoles. The address is the processor's own, from `1F0000` for a console's RAM, and in the main memory for a PC-FX. The
+byte is put there before every frame. A code for a card's own program works too, and is undone when it's turned off.
 
 ## Controls
 
@@ -125,11 +138,13 @@ That makes `arq_pce_libretro.so`. Add `-DARQ_PCE_APP=ON` for the app, `arq_pce`,
     ./build/linkrun --ppm 599:frame.ppm game.pce               # a game on two of them
     ./build/farrun game.pce                                    # the same as if on two devices, against the cable
     ./build/ssttest <SingleStepTests>/v1                       # the processor
+    ./build/extratest build/arq_pce_libretro.so                # turbo buttons, cheats, the faster processor and music files
     ./build/coretest build/arq_pce_libretro.so game.pce        # the libretro core and its states
     ./build/statefuzz game.pce                                 # spoilt states
 
 ## Credits
 
+- Mamiya, whose specification describes the HES music format.
 - Hudson Soft, whose manuals describe the HuC6280, its sound generator, the HuC6270, the HuC6260 and the CD-ROM²'s
   BIOS, and OKI, whose data sheet describes the MSM5205.
 - Charles MacDonald, whose notes on the TurboGrafx-16 and the SuperGrafx fill in what the manuals leave out.

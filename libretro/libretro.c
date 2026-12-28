@@ -6,6 +6,7 @@
 #include "linksession.h"
 #include "options.h"
 #include "pce.h"
+#include "extras.h"
 #include "pcfx.h"
 #include "stickdpad.h"
 
@@ -37,6 +38,7 @@ static struct Pce* second;
 static struct PceLink cable;
 // Link Mode Separate: the cable to another device's console, while there's one
 static struct PceFar* far;
+static bool farMidway; // the network keeps the frame waiting, and the next call goes on with it
 static bool separate, farBusy, farFailed, farReset;
 static uint16_t farOther;
 static bool secondStarted; // it has the first's save memory
@@ -45,7 +47,7 @@ static int screens, screensOption;
 static unsigned shownWidth, shownHeight;
 static double shownAspect;
 
-#define CARD_EXTENSIONS "pce|sgx"
+#define CARD_EXTENSIONS "pce|sgx|hes"
 #define EXTENSIONS CARD_EXTENSIONS "|" DISC_EXTENSIONS "|zip|7z"
 
 #define PCE_DEVICE_PAD6 RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1)
@@ -73,10 +75,18 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"Express card for its own discs. A few discs need an older one. Applies when a game next starts.",
 		NULL, "system", { { "auto", "Automatic" }, { "3", "3.0" }, { "3u", "3.0, American" }, { "2", "2.0" }, { "2u", "2.0, American" },
 		{ "1", "1.0" }, { "gexpress", "Games Express" }, { NULL, NULL } }, "auto" },
+	{ "arq_pce_overclock", "Overclock", NULL,
+		"A faster processor, which takes out slowdown. The game itself, its music and the picture keep their speed. "
+		"Some games go wrong with it. Not with Link Mode.",
+		NULL, "system", { { "off", "Off" }, { "1.5x", "1.5x" }, { "3x", "3x" }, { NULL, NULL } }, "off" },
 	{ "arq_pce_crop", "Crop Borders", NULL,
 		"On: only the game's picture is shown. Off: everything a television could show, with the borders around "
 		"it.",
 		NULL, "video", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
+	{ "arq_pce_sprite_limit", "Sprite Limit", NULL,
+		"The console shows 16 sprites' worth on a line, and what's over that flickers or goes missing. No Limit shows all "
+		"of it; the game still sees the console's limit. A few games hide things with the limit, which then show.",
+		NULL, "video", { { "16", "16 per Line" }, { "none", "No Limit" }, { NULL, NULL } }, "16" },
 	{ "arq_pce_sound_chip", "Sound Chip", NULL,
 		"HuC6280: the first consoles' chip, which can click as a sound's level changes. HuC6280A: the later "
 		"consoles', which doesn't.",
@@ -89,6 +99,17 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"Joins up to five controllers. Automatic: plugged in when a second controller is. A few games for one "
 		"player don't work with it plugged in.",
 		NULL, "input", { { "auto", "Automatic" }, { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "auto" },
+	{ "arq_pce_turbo", "Turbo Buttons", NULL,
+		"X and Y: held on a 2-button pad, they press I and II again and again. The others: that button itself does, on any "
+		"pad, as with the switches on the consoles' own.",
+		NULL, "input", { { "off", "Off" }, { "x y", "X and Y" }, { "i", "I" }, { "ii", "II" }, { "both", "I and II" }, { NULL, NULL } },
+		"off" },
+	{ "arq_pce_turbo_period", "Turbo Period", NULL, "How many frames each press and release of a turbo button take together.",
+		NULL, "input", { { "2", "2 Frames" }, { "4", "4 Frames" }, { "6", "6 Frames" }, { "8", "8 Frames" }, { "12", "12 Frames" },
+		{ "16", "16 Frames" }, { NULL, NULL } }, "4" },
+	{ "arq_pce_run_select", "Run + Select Reset", NULL,
+		"Most games start again when Run and Select are held together. Off: Select isn't passed on while Run is held.",
+		NULL, "input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
 	{ "arq_pce_left_stick_dpad", "Left Stick as D-Pad", NULL,
 		"The left stick presses the D-pad too. Off: the game ignores the left stick.",
 		NULL, "input", { { "enabled", "On" }, { "disabled", "Off" }, { NULL, NULL } }, "enabled" },
@@ -201,13 +222,13 @@ void retro_get_system_info(struct retro_system_info* info) {
 // The options that only a PC Engine has aren't listed for a PC-FX disc
 static void showOptions(void) {
 	static const char* const names[] = {
-		"arq_pce_mode", "arq_pce_model", "arq_pce_system_card", "arq_pce_crop", "arq_pce_sound_chip", "arq_pce_cd_memory", "arq_pce_memory_base",
+		"arq_pce_mode", "arq_pce_model", "arq_pce_system_card", "arq_pce_overclock", "arq_pce_crop", "arq_pce_sound_chip", "arq_pce_cd_memory", "arq_pce_memory_base",
 	};
 	for (unsigned i = 0; i < sizeof names / sizeof *names; i++) {
 		struct retro_core_option_display const d = { names[i], !isFx };
 		environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, (void*) &d);
 	}
-	struct retro_core_option_display const cards = { "arq_pce_link", !isFx && !pce.cd };
+	struct retro_core_option_display const cards = { "arq_pce_link", !isFx && !pce.cd && !pce.hes.on };
 	environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, (void*) &cards);
 	struct retro_core_option_display const linked = { "arq_pce_link_screen", second != NULL };
 	environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, (void*) &linked);
@@ -216,6 +237,9 @@ static void showOptions(void) {
 }
 
 static struct retro_game_geometry geometryNow(void) {
+	if (pce.hes.on) {
+		return (struct retro_game_geometry) { PLAYER_WIDTH, PLAYER_HEIGHT, PCE_MAX_WIDTH, PCE_MAX_HEIGHT, 4 / 3.0f };
+	}
 	if (isFx) {
 		unsigned const width = fxFrame.width ? fxFrame.width : 256, height = fxFrame.height ? fxFrame.height : 240;
 		return (struct retro_game_geometry) { width, height, PCE_MAX_WIDTH, PCE_MAX_HEIGHT, (float) (1024 * (2.0 / 7) / height) };
@@ -283,15 +307,37 @@ static uint32_t switches[FX_PLAYERS], switchesHeld[FX_PLAYERS];
 #define BUTTONS (sizeof buttons / sizeof *buttons)
 #define BUTTONS_OF_TWO 8 // how many of them a two-button pad has
 
+// What the core itself carries from frame to frame, and so has in its states, after the console's: run-ahead and
+// netplay go back to them
+static struct Carried {
+	uint32_t magic;
+	uint32_t frames; // which turbo buttons go by
+	uint8_t song, songHeld; // the music player's, and the buttons it last saw
+	uint8_t pad[2];
+} carried;
+#define CARRIED_MAGIC 0x31435041 // "APC1"
+
+enum { TURBO_I = 1, TURBO_II = 2, TURBO_XY = 4 };
+static unsigned turbo, turboPeriod = 4;
+static bool runSelect = true; // the two together reach the game
+
 static int mouseSpeed = 100;
 static bool stickDpad = true; // the left stick presses a pad's cross too
 static int mouseRestX[PCE_PLAYERS], mouseRestY[PCE_PLAYERS]; // hundredths of a step, kept for the next frame
 static bool secondHeld; // another player than the first has pressed something
 
 static void describeButtons(void) {
-	struct retro_input_descriptor descriptors[PCE_PLAYERS * (BUTTONS + 2) + 5];
+	struct retro_input_descriptor descriptors[PCE_PLAYERS * (BUTTONS + 4) + 5];
+	static const struct Button player[] = {
+		{ RETRO_DEVICE_ID_JOYPAD_LEFT, 0, "Previous Song" }, { RETRO_DEVICE_ID_JOYPAD_RIGHT, 0, "Next Song" },
+		{ RETRO_DEVICE_ID_JOYPAD_UP, 0, "10 Songs On" }, { RETRO_DEVICE_ID_JOYPAD_DOWN, 0, "10 Songs Back" },
+		{ RETRO_DEVICE_ID_JOYPAD_START, 0, "Start Again" },
+	};
 	size_t n = 0;
-	for (unsigned port = 0; stickDpad && port < (isFx ? FX_PLAYERS : second ? 2 : PCE_PLAYERS); port++) {
+	for (size_t i = 0; pce.hes.on && i < sizeof player / sizeof *player; i++) {
+		descriptors[n++] = (struct retro_input_descriptor) { 0, RETRO_DEVICE_JOYPAD, 0, player[i].id, player[i].name };
+	}
+	for (unsigned port = 0; stickDpad && !pce.hes.on && port < (isFx ? FX_PLAYERS : second ? 2 : PCE_PLAYERS); port++) {
 		if (devices[port] == RETRO_DEVICE_JOYPAD || devices[port] == PCE_DEVICE_PAD6) {
 			descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,
 				RETRO_DEVICE_ID_ANALOG_X, "Left / Right" };
@@ -308,7 +354,11 @@ static void describeButtons(void) {
 		descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2, "Next Layout" };
 		descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2, "Previous Layout" };
 	}
-	for (unsigned port = 0; !isFx && port < (second ? 2 : PCE_PLAYERS); port++) {
+	for (unsigned port = 0; !isFx && !pce.hes.on && port < (second ? 2 : PCE_PLAYERS); port++) {
+		if (turbo & TURBO_XY && devices[port] == RETRO_DEVICE_JOYPAD) {
+			descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X, "Turbo I" };
+			descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y, "Turbo II" };
+		}
 		size_t const count = devices[port] == RETRO_DEVICE_JOYPAD ? BUTTONS_OF_TWO : devices[port] == PCE_DEVICE_PAD6 ? BUTTONS : 0;
 		for (size_t i = 0; i < count; i++) {
 			descriptors[n++] = (struct retro_input_descriptor) { port, RETRO_DEVICE_JOYPAD, 0, buttons[i].id, buttons[i].name };
@@ -355,6 +405,14 @@ static void moveMouse(unsigned port, int* x, int* y) {
 	mouseRestY[port] %= 100;
 }
 
+// Turbo buttons let go for the second half of each period, and Select while Run is held, if they aren't to meet
+static uint32_t pressed(uint32_t held, uint32_t one, uint32_t two, uint32_t select, uint32_t run) {
+	if (carried.frames % turboPeriod >= turboPeriod / 2) {
+		held &= ~((turbo & TURBO_I ? one : 0) | (turbo & TURBO_II ? two : 0));
+	}
+	return !runSelect && held & run ? held & ~select : held;
+}
+
 static void readFxControllers(void) {
 	for (unsigned port = 0; port < FX_PLAYERS; port++) {
 		uint32_t held = 0;
@@ -369,6 +427,7 @@ static void readFxControllers(void) {
 				held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, fxButtons[i].id) || (stick >> fxButtons[i].id & 1) ? fxButtons[i].bit : 0;
 			}
 			held &= ~((held & 0x500) == 0x500 ? 0x500u : 0) & ~((held & 0xA00) == 0xA00 ? 0xA00u : 0);
+			held = pressed(held, 1, 2, 0x40, 0x80);
 			switches[port] ^= held & ~switchesHeld[port] & FX_SWITCHES;
 			switchesHeld[port] = held & FX_SWITCHES;
 			held = (held & ~FX_SWITCHES) | switches[port];
@@ -377,7 +436,29 @@ static void readFxControllers(void) {
 	}
 }
 
+// The music player: left and right change the song, up and down by ten, and Run starts it again
+static void playSongs(void) {
+	static const struct Button keys[] = {
+		{ RETRO_DEVICE_ID_JOYPAD_LEFT, 1, NULL }, { RETRO_DEVICE_ID_JOYPAD_RIGHT, 2, NULL }, { RETRO_DEVICE_ID_JOYPAD_DOWN, 4, NULL },
+		{ RETRO_DEVICE_ID_JOYPAD_UP, 8, NULL }, { RETRO_DEVICE_ID_JOYPAD_START, 16, NULL },
+	};
+	uint8_t held = 0;
+	for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) {
+		held |= input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, keys[i].id) ? (uint8_t) keys[i].bit : 0;
+	}
+	uint8_t const now = held & (uint8_t) ~carried.songHeld;
+	carried.songHeld = held;
+	if (now) {
+		carried.song = (uint8_t) (carried.song - (now & 1) + (now >> 1 & 1) - 10 * (now >> 2 & 1) + 10 * (now >> 3 & 1));
+		hesPlay(&pce, carried.song);
+	}
+}
+
 static void readControllers(void) {
+	if (pce.hes.on) {
+		playSongs();
+		return;
+	}
 	if (isFx) {
 		readFxControllers();
 		return;
@@ -399,6 +480,11 @@ static void readControllers(void) {
 			for (size_t i = 0; i < count; i++) {
 				held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, buttons[i].id) || (stick >> buttons[i].id & 1) ? buttons[i].bit : 0;
 			}
+			if (turbo & TURBO_XY && count == BUTTONS_OF_TWO && carried.frames % turboPeriod < turboPeriod / 2) {
+				held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X) ? PCE_I : 0;
+				held |= input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y) ? PCE_II : 0;
+			}
+			held = (uint16_t) pressed(held, PCE_I, PCE_II, PCE_SELECT, PCE_RUN);
 			// A cross can't be held both ways at once, and some games go wrong if it seems to be
 			held &= (uint16_t) ~((held & (PCE_UP | PCE_DOWN)) == (PCE_UP | PCE_DOWN) ? PCE_UP | PCE_DOWN : 0);
 			held &= (uint16_t) ~((held & (PCE_LEFT | PCE_RIGHT)) == (PCE_LEFT | PCE_RIGHT) ? PCE_LEFT | PCE_RIGHT : 0);
@@ -422,6 +508,24 @@ static void readOptions(void) {
 	pce.mode = optionIs(environ_cb, "arq_pce_mode", "fast") ? PCE_FAST
 		: optionIs(environ_cb, "arq_pce_mode", "balanced") ? PCE_BALANCED : PCE_EXACT;
 	pce.overscan = optionIs(environ_cb, "arq_pce_crop", "disabled");
+	pce.everySprite = optionIs(environ_cb, "arq_pce_sprite_limit", "none");
+	if (isFx) {
+		pcfxEverySprite(pce.everySprite);
+	} else if (loaded) {
+		// Two consoles on a cable count each other's cycles
+		bool const alone = !second && !separate;
+		pceSetSpeed(&pce, !alone ? 3 : optionIs(environ_cb, "arq_pce_overclock", "3x") ? 1 : optionIs(environ_cb, "arq_pce_overclock", "1.5x") ? 2 : 3);
+	}
+	static const struct OptionChoice turbos[] = { { "off", 0 }, { "x y", TURBO_XY }, { "i", TURBO_I }, { "ii", TURBO_II },
+		{ "both", TURBO_I | TURBO_II } };
+	static const struct OptionChoice periods[] = { { "2", 2 }, { "4", 4 }, { "6", 6 }, { "8", 8 }, { "12", 12 }, { "16", 16 } };
+	unsigned const turboWas = turbo;
+	turbo = (unsigned) optionChoice(environ_cb, "arq_pce_turbo", turbos, sizeof turbos / sizeof *turbos, 0);
+	turboPeriod = (unsigned) optionChoice(environ_cb, "arq_pce_turbo_period", periods, sizeof periods / sizeof *periods, 4);
+	runSelect = !optionIs(environ_cb, "arq_pce_run_select", "disabled");
+	if (turbo != turboWas) {
+		describeButtons();
+	}
 	pceSetCentredSound(&pce, optionIs(environ_cb, "arq_pce_sound_chip", "huc6280a"));
 	static const struct OptionChoice speeds[] = { { "50", 50 }, { "75", 75 }, { "100", 100 }, { "150", 150 }, { "200", 200 } };
 	mouseSpeed = optionChoice(environ_cb, "arq_pce_mouse_speed", speeds, sizeof speeds / sizeof *speeds, 100);
@@ -442,6 +546,7 @@ static void readOptions(void) {
 	if (second) {
 		second->mode = pce.mode;
 		second->overscan = pce.overscan;
+		second->everySprite = pce.everySprite;
 		pceSetCentredSound(second, pce.s.psg.centred);
 	}
 	// R2 and L2 change the layout too; the option wins only when it changes
@@ -485,6 +590,7 @@ enum { FAR_PACKET = 5 };
 static void farLeave(void) {
 	pceFarFree(far);
 	far = NULL;
+	farMidway = false;
 	farReset = false;
 }
 
@@ -703,7 +809,14 @@ void retro_run(void) {
 	}
 	input_poll_cb();
 	readControllers();
+	if (!far || !farMidway) {
+		cheatsRun(isFx ? NULL : &pce);
+		if (second) {
+			cheatsRun(second);
+		}
+	}
 	if (isFx) {
+		carried.frames++;
 		unsigned const width = fxFrame.width, height = fxFrame.height;
 		bool const hidden = unseen();
 		pcfxRun(&fxFrame, hidden);
@@ -719,6 +832,7 @@ void retro_run(void) {
 	}
 	if (second) {
 		pce.unseen = false;
+		carried.frames++;
 		runTogether();
 		return;
 	}
@@ -726,12 +840,21 @@ void retro_run(void) {
 	double const aspect = pce.aspect;
 	pce.unseen = unseen();
 	if (far) {
-		if (!runFar()) {
+		farMidway = !runFar();
+		if (farMidway) {
 			show(NULL, 0, 0, 0);
 			return;
 		}
 	} else {
 		pceRunFrame(&pce);
+	}
+	carried.frames++;
+	if (pce.hes.on) {
+		if (pce.soundFrames) {
+			audio_batch_cb(pce.sound, pce.soundFrames);
+		}
+		show(pce.unseen ? NULL : playerPicture(carried.song), PLAYER_WIDTH, PLAYER_HEIGHT, PLAYER_WIDTH);
+		return;
 	}
 	if (pce.width != width || pce.height != height || pce.aspect != aspect) {
 		struct retro_game_geometry g = geometryNow();
@@ -889,7 +1012,8 @@ static bool loadCard(const struct retro_game_info* game) {
 		}
 		data = own;
 	}
-	bool const ok = data && pceLoad(&pce, data, size, modelFor(super ? PCE_SUPERGRAFX : PCE_TURBOGRAFX));
+	bool const ok = data && (hesIs(data, size) ? hesLoad(&pce, data, size)
+		: pceLoad(&pce, data, size, modelFor(super ? PCE_SUPERGRAFX : PCE_TURBOGRAFX)));
 	free(own);
 	if (!ok) {
 		say("arqPCE: this game couldn't be read");
@@ -899,6 +1023,8 @@ static bool loadCard(const struct retro_game_info* game) {
 
 bool retro_load_game(const struct retro_game_info* game) {
 	loaded = isFx = false;
+	cheatsForget();
+	carried = (struct Carried) { .magic = CARRIED_MAGIC };
 	fxFrame = (struct PcfxFrame) { NULL };
 	memset(switches, 0, sizeof switches);
 	memset(switchesHeld, 0, sizeof switchesHeld);
@@ -914,10 +1040,12 @@ bool retro_load_game(const struct retro_game_info* game) {
 	}
 	loaded = true;
 	secondHeld = false;
-	if (!isFx && !pce.cd && pce.model != PCE_SUPERGRAFX && optionIs(environ_cb, "arq_pce_link", "together") && !linkSecond()) {
+	carried.song = pce.hes.song;
+	bool const isCard = !isFx && !pce.cd && !pce.hes.on;
+	if (isCard && pce.model != PCE_SUPERGRAFX && optionIs(environ_cb, "arq_pce_link", "together") && !linkSecond()) {
 		say("arqPCE: there's no memory for a second console");
 	}
-	separate = !isFx && !pce.cd && pce.model != PCE_SUPERGRAFX && optionIs(environ_cb, "arq_pce_link", "separate");
+	separate = isCard && pce.model != PCE_SUPERGRAFX && optionIs(environ_cb, "arq_pce_link", "separate");
 	arqLinkSessionOffer(environ_cb, separate ? &farSession : NULL);
 	// (only the same card's consoles are joined)
 	uint32_t card = 0;
@@ -944,6 +1072,7 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info* info, 
 void retro_unload_game(void) {
 	if (loaded) {
 		farLeave();
+		cheatsForget();
 		separate = false;
 		arqLinkSessionSetKind(0);
 		if (isFx) {
@@ -961,8 +1090,12 @@ unsigned retro_get_region(void) {
 	return RETRO_REGION_NTSC;
 }
 
+static size_t consoleStateSize(void) {
+	return isFx ? pcfxStateSize() : second ? pceLinkStateSize(&cable) : pceStateSize(&pce);
+}
+
 size_t retro_serialize_size(void) {
-	return !loaded ? 0 : isFx ? pcfxStateSize() : second ? pceLinkStateSize(&cable) : pceStateSize(&pce);
+	return loaded ? consoleStateSize() + sizeof carried : 0;
 }
 
 bool retro_serialize(void* data, size_t size) {
@@ -972,33 +1105,43 @@ bool retro_serialize(void* data, size_t size) {
 	if (isFx) {
 		pcfxSave(data);
 		memset((uint8_t*) data + pcfxStateSize(), 0, size - pcfxStateSize());
+		memcpy((uint8_t*) data + pcfxStateSize(), &carried, sizeof carried);
 		return true;
 	}
 	// The frontend compares and keeps all of it, whatever this one needs
 	size_t const took = second ? pceLinkSave(&cable, data) : pceSave(&pce, data);
 	memset((uint8_t*) data + took, 0, size - took);
+	memcpy((uint8_t*) data + consoleStateSize(), &carried, sizeof carried);
 	return true;
 }
 
 bool retro_unserialize(const void* data, size_t size) {
-	if (far) {
-		return false; // the other console wouldn't go back with this one
+	if (!loaded || far) {
+		return false; // (with far, the other console wouldn't go back with this one)
 	}
-	if (loaded && second) {
-		bool const ok = pceLinkLoad(&cable, data, size);
-		secondStarted |= ok; // its save memory is the state's
-		return ok;
+	bool const ok = isFx ? pcfxLoadState(data, size) : second ? pceLinkLoad(&cable, data, size) : pceLoadState(&pce, data, size);
+	secondStarted |= ok && second; // its save memory is the state's
+	if (ok) {
+		// States from before there was this go on from where the core is
+		struct Carried c = { 0 };
+		if (size >= consoleStateSize() + sizeof c) {
+			memcpy(&c, (const uint8_t*) data + consoleStateSize(), sizeof c);
+		}
+		carried = c.magic == CARRIED_MAGIC ? c : carried;
+		pce.hes.song = carried.song;
 	}
-	return loaded && (isFx ? pcfxLoadState(data, size) : pceLoadState(&pce, data, size));
+	return ok;
 }
 
 void retro_cheat_reset(void) {
+	cheatsClear();
 }
 
 void retro_cheat_set(unsigned index, bool enabled, const char* code) {
 	(void) index;
-	(void) enabled;
-	(void) code;
+	if (enabled && code && !cheatsAdd(code)) {
+		say("arqPCE: a cheat code wasn't understood (1F1234:56 puts 56 at 1F1234)");
+	}
 }
 
 static void* fxMemory(unsigned id, size_t* size) {

@@ -13,6 +13,7 @@
 //   HUC6280_IN(m, c)        the input port ($1000; else FF)
 //   HUC6280_OUT(m, c, b, v) the output port written, which held b
 //   HUC6280_LOOP(m, c)      a branch or a jump was taken back to c->pc, where an idle loop may be skipped
+//   HUC6280_FAST(m)         ticks a cycle at high speed (else 3)
 //   HUC6280_PSG(m, c, r, v) the sound generator's register r written
 //
 // and, to run faster at the cost of when things happen within an instruction:
@@ -42,6 +43,9 @@
 #endif
 #ifndef HUC6280_LOOP
 #define HUC6280_LOOP(m, c) ((void) 0)
+#endif
+#ifndef HUC6280_FAST
+#define HUC6280_FAST(m) 3
 #endif
 #ifndef HUC6280_PSG
 #define HUC6280_PSG(m, c, r, v) ((void) 0)
@@ -223,7 +227,8 @@ static __attribute__((cold, unused)) void HUC6280_NAME(Loaded)(struct HuC6280* c
 		memcpy(&b, flags[n], 1);
 		*flags[n] = b != 0;
 	}
-	c->cycle = c->cycle == 3 ? 3 : 12;
+	// (a machine whose fast cycle is another says so again itself)
+	c->cycle = c->cycle >= 1 && c->cycle <= 3 ? 3 : 12;
 	c->timerReload &= 0x7F;
 	c->timerCount &= 0x7F;
 	c->disable &= 7;
@@ -849,7 +854,7 @@ static inline __attribute__((always_inline)) void HUC6280_NAME(Step)(HUC6280_BUS
 	}
 	// The speed changes before the third cycle
 	case 0x54: NEXT(); c->cycle = 12; IDLE(1); break;
-	case 0xD4: NEXT(); c->cycle = 3; IDLE(1); break;
+	case 0xD4: NEXT(); c->cycle = HUC6280_FAST(m); IDLE(1); break;
 
 	case 0x73: HUC6280_NAME(Block)(m, c, HUC6280_UP, HUC6280_UP); break;
 	case 0xC3: HUC6280_NAME(Block)(m, c, HUC6280_DOWN, HUC6280_DOWN); break;

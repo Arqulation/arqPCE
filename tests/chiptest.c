@@ -460,6 +460,46 @@ static void longTransfers(void) {
 	check("with frames run ahead: pictures different", pictures, 0);
 }
 
+// Twenty sprites on a line, two of them 32 dots wide: 22 cells, which the chip stops 16 into
+static void manySprites(void) {
+	static const uint8_t code[] = { 0xD4, 0xA9, 0xFF, 0x53, 0x01, 0xA9, 0xF8, 0x53, 0x02, 0x80, 0xFE };
+	uint16_t const vectors[5] = { 0xE000, 0xE000, 0xE000, 0xE000, 0xE000 };
+	uint8_t status[2] = { 0, 0 };
+	unsigned solid[2] = { 0, 0 };
+	for (unsigned all = 0; all < 2; all++) {
+		boot(code, sizeof code, vectors, PCE_TURBOGRAFX);
+		p->everySprite = all;
+		scene(0);
+		struct Vdc* const v = &p->s.vdc[0];
+		memset(v->sat, 0, sizeof v->sat);
+		for (unsigned i = 0; i < 20; i++) {
+			uint16_t* const s = v->sat + 4 * i;
+			bool const wide = i == 3 || i == 18;
+			s[0] = 64 + 100;
+			s[1] = (uint16_t) (32 + 11 * i);
+			s[2] = 0x5000 >> 5;
+			s[3] = (uint16_t) (0x80 | (wide ? 0x100 : 0));
+		}
+		// The second half of a wide one
+		for (unsigned i = 0; i < 16; i++) {
+			v->vram[0x5040 + i] = 0xFFFF;
+		}
+		display(0, 5, 0x0042);
+		p->s.colours[0x101] = 0x1FF;
+		videoColours(p);
+		pceRunFrame(p);
+		pceRunFrame(p);
+		for (unsigned x = 0; x < p->width; x++) {
+			solid[all] += p->picture[ROW * p->pitch + x] == 0xFFFFFF;
+		}
+		status[all] = v->status;
+	}
+	// 14 of the first 15 are 11 dots apart, and the wide one's second half reaches no further than the ones after it
+	check("dots of the sprites the chip shows on a line", solid[0], 14 * 11 + 16);
+	check("and with no limit: to the end of the wide one near the last", solid[1], 18 * 11 + 32);
+	check("too many are told of either way", (status[0] & 2) && (status[1] & 2), true);
+}
+
 static void stateParts(void) {
 	size_t const all = offsetof(struct PceState, transfer) + sizeof p->s.transfer;
 	static const uint8_t code[] = { 0x80, 0xFE }; // BRA itself
@@ -526,6 +566,7 @@ int main(void) {
 	longTransfers();
 	banks();
 	superGrafx();
+	manySprites();
 	stateParts();
 	printf(bad ? "%u wrong\n" : "all as documented\n", bad);
 	pceUnload(p);

@@ -70,6 +70,7 @@ static void psg(struct Pce* p, int32_t now, unsigned r, uint8_t v) {
 #define HUC6280_ST(m, c, n, v) pceStore(m, c, n, v)
 #define HUC6280_IN(m, c) pcePadsRead(m, (c)->port)
 #define HUC6280_OUT(m, c, before, v) pcePadsWrite(m, (c)->clock, before, v)
+#define HUC6280_FAST(m) (m)->fastCycle
 #define HUC6280_LOOP(m, c) loop(m, c)
 #define HUC6280_PSG(m, c, r, v) psg(m, (c)->clock, r, v)
 #define HUC6280_STOP(m, c) stop(m, c)
@@ -124,6 +125,12 @@ void pceCpuRun(struct Pce* p) {
 void pceCpuReset(struct Pce* p) {
 	cpuReset(p, &p->s.cpu);
 	p->loop.busy = true;
+}
+
+// At high speed, at the one it has now. A state always has the console's
+void pceCpuSpeed(struct Pce* p) {
+	struct HuC6280* const c = &p->s.cpu;
+	c->cycle = c->cycle == 12 ? 12 : p->fastCycle;
 }
 
 void pceCpuRebase(struct Pce* p, int32_t by) {

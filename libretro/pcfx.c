@@ -59,6 +59,14 @@ void pcfxPort(unsigned port, enum PcfxPort kind, uint32_t buttons, int x, int y)
 	fx->motionY[port] = y;
 }
 
+void pcfxEverySprite(bool on) {
+	fx->everySprite = on;
+}
+
+bool pcfxPoke(uint32_t address, uint8_t value) {
+	return fxPoke(fx, address, value);
+}
+
 void pcfxRun(struct PcfxFrame* frame, bool unseen) {
 	fx->unseen = unseen;
 	fxRunFrame(fx);
