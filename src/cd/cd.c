@@ -50,9 +50,11 @@ static int32_t loudness(struct CdState* s, int32_t now, bool voice) {
 	}
 	int32_t const gone = now - s->fadeAt;
 	if (gone > 0) {
-		int64_t const f = s->faded + ((int64_t) gone * 65536 + fadeTime(s) / 2) / fadeTime(s);
+		// Whole steps only, and the time they took: a voice sample alone is less than one
+		int64_t const steps = (int64_t) gone * 65536 / fadeTime(s);
+		int64_t const f = s->faded + steps;
 		s->faded = f > 65536 ? 65536 : (int32_t) f;
-		s->fadeAt = now;
+		s->fadeAt += (int32_t) (steps * fadeTime(s) / 65536);
 	}
 	return (65536 - s->faded) >> 8;
 }

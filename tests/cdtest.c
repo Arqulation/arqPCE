@@ -493,6 +493,27 @@ static long waves(unsigned frames, unsigned channel) {
 	return n;
 }
 
+// The fader takes its time whatever rate the voice plays at
+static void voiceFade(void) {
+	for (uint8_t rate = 14; rate < 16; rate++) {
+		start(&disc, PCE_CD_PLAIN);
+		ready();
+		clearVoice();
+		set(0, 8, 4);
+		set(0xF000, 0x10, 0);
+		put(0xE, rate);
+		put(0xD, 0x60);
+		put(0xF, 0x0A);
+		int64_t const from = passed;
+		while (passed - from < 3 * (int64_t) PCE_CLOCK / (rate - 13)) {
+			spend(1000);
+		}
+		double const faded = p->cd->s.faded;
+		near(rate == 14 ? "half faded after 3 of 6 s at 16 kHz" : "a quarter faded after 1.5 of 6 s at 32 kHz", faded,
+			rate == 14 ? 32768 : 16384, 500);
+	}
+}
+
 static void music(void) {
 	start(&disc, PCE_CD_PLAIN);
 	ready();
@@ -717,6 +738,7 @@ int main(void) {
 	photoCd();
 	voice();
 	steadyVoice();
+	voiceFade();
 	music();
 	memory();
 	states();
