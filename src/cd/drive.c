@@ -880,6 +880,7 @@ static void doStep(struct Cd* c, int32_t now) {
 		break;
 	case SOUGHT:
 		s->audio = CD_PAUSED;
+		cdTakeQ(s, driveRaw(c, s->head));
 		if (s->playAfter) {
 			cdPlay(s, now, s->head);
 		}

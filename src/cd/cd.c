@@ -260,7 +260,7 @@ void cdPlay(struct CdState* s, int32_t now, int32_t lba) {
 }
 
 // Subchannel Q of the sector: bit 6 of its bytes
-static void takeQ(struct CdState* s, const uint8_t* raw) {
+void cdTakeQ(struct CdState* s, const uint8_t* raw) {
 	uint8_t q[12];
 	for (unsigned i = 0; i < 12; i++) {
 		unsigned byte = 0;
@@ -291,7 +291,7 @@ void cdPlayPart(struct Cd* c, struct Mixer* m, int32_t soundOffset, int32_t loud
 			driveMusicEnd(c, at);
 			return;
 		}
-		takeQ(s, driveRaw(c, s->head));
+		cdTakeQ(s, driveRaw(c, s->head));
 		if (s->q[0] & 0x40) {
 			driveMusicEnd(c, at); // data isn't played
 			return;
