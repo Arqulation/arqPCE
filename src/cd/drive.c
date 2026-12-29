@@ -854,6 +854,17 @@ int32_t driveNext(const struct CdState* s) {
 	return s->headAt < next ? s->headAt : next;
 }
 
+int32_t driveBurst(const struct Cd* c, uint32_t bytes) {
+	const struct CdState* const s = &c->s;
+	if (s->phase != CD_DATA_IN || !s->reading || s->requestAt == CD_NEVER || s->request || s->taken || s->held || s->acknowledge || c->attention) {
+		return driveNext(s);
+	}
+	uint32_t const left = CD_SECTOR - s->at;
+	int32_t const last = s->requestAt + (int32_t) ((bytes < left ? bytes : left) - 1) * paced(c, NEXT_BYTE - 12);
+	int32_t const next = last < s->stepAt ? last : s->stepAt;
+	return s->headAt < next ? s->headAt : next;
+}
+
 static void doStep(struct Cd* c, int32_t now) {
 	struct CdState* const s = &c->s;
 	enum Step const what = (enum Step) s->step;

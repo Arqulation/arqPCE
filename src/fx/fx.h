@@ -157,11 +157,14 @@ struct Fx {
 	unsigned soundFrames;
 	struct PsgFast psgFast;
 	int32_t limit;
+	int32_t others; // and without the drive
+	int32_t driveAt; // its next event, which may be before the limit: only a port shows it
 	bool stale; // a port was used in a way that can change what the next use finds, before the limit
 	// The loop the processor is in, if it only waits: see again() in fx.c
 	struct FxLoop {
 		uint32_t at;       // its branch
 		bool changed;      // since it was last there, memory was written or a port used
+		bool looks;        // it reads ports
 		uint8_t times;     // how often it came back with nothing different
 		uint32_t r[32], psw;
 		bool loaded;
@@ -200,6 +203,7 @@ enum {
 };
 void fxKingLine(struct Fx* f, unsigned line); // at the start of each
 void fxKingRun(struct Fx* f, int32_t now); // the drive, and what it gives King
+int32_t fxKingNext(const struct Fx* f);
 void fxKingWrite(struct Fx* f, unsigned a, uint32_t value, bool wide);
 
 void fxSoundReset(struct Fx* f);

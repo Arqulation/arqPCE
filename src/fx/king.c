@@ -107,6 +107,16 @@ static void copy(struct Fx* f, int32_t now) {
 	}
 }
 
+// When the drive's next event is that a program can notice without looking: not each byte that's copied
+int32_t fxKingNext(const struct Fx* f) {
+	const struct FxState* const s = &f->s;
+	if (!s->copying || s->sendFull || !(s->king[KING_BUS_MODE] & 2) || (lines(f) >> 2 & 7) != (s->king[KING_EXPECTED] & 7)) {
+		return driveNext(&f->cd.s);
+	}
+	uint32_t const left = s->king[KING_COPY_LEFT] & 0x3FFFF;
+	return driveBurst(&f->cd, left ? left : 0x40000);
+}
+
 void fxKingRun(struct Fx* f, int32_t now) {
 	int32_t at;
 	copy(f, now);

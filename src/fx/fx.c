@@ -46,12 +46,27 @@ static void setLimit(struct Fx* f) {
 	// (With its interrupt off, or asked for already, the timer running out changes nothing: five games leave it going
 	// round every 15 clocks)
 	limit = s->timerControl & 1 && !s->timerIrq && s->timerAt < limit ? s->timerAt : limit;
-	int32_t const drive = driveNext(&f->cd.s);
-	limit = drive < limit ? drive : limit;
 	for (unsigned n = 0; n < 2; n++) {
 		limit = s->pad[n].busy && s->pad[n].at < limit ? s->pad[n].at : limit;
 	}
-	f->limit = s->frameDone ? INT32_MIN : limit;
+	f->others = s->frameDone ? INT32_MIN : limit;
+	f->driveAt = driveNext(&f->cd.s);
+	int32_t const drive = fxKingNext(f);
+	f->limit = drive < f->others ? drive : f->others;
+}
+
+// A program that takes the disc's bytes itself has the drive's next one due every few loads. While nothing else is,
+// only the drive has to go on.
+static bool driveOnly(struct Fx* f) {
+	const struct FxState* const s = &f->s;
+	int32_t const now = s->cpu.clock;
+	if (f->stale || now < f->driveAt || now >= f->others || now >= f->cd.s.partAt || s->sending) {
+		return false;
+	}
+	fxKingRun(f, now);
+	updateIrq(f);
+	setLimit(f);
+	return true;
 }
 
 static void catchUp(struct Fx* f) {
@@ -164,7 +179,7 @@ static void timerWrite(struct FxState* s, uint32_t a, uint32_t v) {
 // Programs wait by reading a port over and over. While nothing is due and nothing was touched, the machine is
 // as the last access left it, and these reads leave it so: they need only the value.
 static inline bool settled(const struct Fx* f) {
-	return !f->stale && f->s.cpu.clock < f->limit && f->s.cpu.clock < f->cd.s.partAt;
+	return !f->stale && f->s.cpu.clock < f->limit && f->s.cpu.clock < f->driveAt && f->s.cpu.clock < f->cd.s.partAt;
 }
 
 // Whether reading it changes nothing: King's status, its register 5's low half, the mixer's place, and a pad's
@@ -180,11 +195,20 @@ static inline bool onlyTells(const struct FxState* s, uint32_t a, bool wide) {
 
 static uint32_t portRead(struct Fx* f, uint32_t a, bool wide) {
 	struct FxState* const s = &f->s;
+	f->loop.looks = true;
+	f->loop.changed |= driveOnly(f);
 	if (settled(f)) {
 		bool const tells = onlyTells(s, a, wide);
 		if (a >> 8 == 6 && (tells || (a & 4 && s->kingSelect == FX_KING_DATA))) {
 			f->loop.changed |= !tells;
 			return fxKingRead(f, a & 7, wide);
+		}
+		if (a >> 8 == 6 && (a & 6) == 6 && !wide && s->kingSelect == FX_KING_BUS && !s->copying && !s->sending) {
+			// The bus, which may take its byte: only when the drive's next one comes depends on it
+			f->loop.changed = true;
+			uint32_t const v = fxKingRead(f, a & 7, false);
+			setLimit(f);
+			return v;
 		}
 		if (tells && !(a >> 8)) {
 			return padRead(f, a);
@@ -401,7 +425,7 @@ ACCESS(32, uint32_t)
 static inline void again(struct Fx* f, struct V810* c, uint32_t from) {
 	struct FxLoop* const l = &f->loop;
 	if (l->changed || l->at != from) {
-		l->changed = false;
+		l->changed = l->looks = false;
 		l->at = from;
 		l->times = 0;
 		l->limit = INT32_MIN; // the registers aren't kept until it comes back
@@ -409,7 +433,8 @@ static inline void again(struct Fx* f, struct V810* c, uint32_t from) {
 	}
 	if (l->limit == f->limit && l->psw == c->psw && l->loaded == c->loaded && l->stored == c->stored && !memcmp(l->r, c->r, sizeof l->r)) {
 		if (++l->times >= 2) {
-			int32_t const round = c->clock - l->clock, due = f->limit < f->cd.s.partAt ? f->limit : f->cd.s.partAt;
+			int32_t const round = c->clock - l->clock, most = f->limit < f->cd.s.partAt ? f->limit : f->cd.s.partAt;
+			int32_t const due = l->looks && f->driveAt < most ? f->driveAt : most;
 			if (round > 0 && due - c->clock > round) { // (nor is a trap in it, or it had gone off)
 				c->clock += (due - c->clock - 1) / round * round;
 			}
@@ -510,6 +535,9 @@ static void lineTo(struct Fx* f, int32_t now) {
 	struct FxState* const s = &f->s;
 	while (now - s->lineAt >= FX_LINE) {
 		happen(s, s->lineAt + FX_LINE);
+		if (s->copying) {
+			fxKingRun(f, s->lineAt + FX_LINE - 1); // what the line may show
+		}
 		if (s->line >= TOP && s->line < TOP + FX_HEIGHT && !f->unseen) {
 			fxDrawLine(f, s->line - TOP);
 		}
@@ -560,7 +588,9 @@ void fxRunFrame(struct Fx* f) {
 				s->cpu.clock = f->limit;
 			}
 		}
-		catchUp(f);
+		if (!driveOnly(f)) {
+			catchUp(f);
+		}
 	}
 	fxVideoWhole(f);
 	f->height = FX_HEIGHT;

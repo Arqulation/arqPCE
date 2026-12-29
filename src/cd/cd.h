@@ -195,6 +195,7 @@ void cdPlayPart(struct Cd* c, struct Mixer* m, int32_t soundOffset, int32_t loud
 // The drive (drive.c)
 void driveReset(struct Cd* c);
 int32_t driveNext(const struct CdState* s);     // when its next event is
+int32_t driveBurst(const struct Cd* c, uint32_t bytes); // the same where each byte is taken at once, up to that many: the last's
 void driveEvent(struct Cd* c, int32_t now);     // and that event
 void driveSelect(struct Cd* c, int32_t now);    // a write to $1800
 void driveAcknowledge(struct Cd* c, int32_t now, bool ack);
