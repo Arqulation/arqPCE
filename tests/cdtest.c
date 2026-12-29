@@ -577,7 +577,7 @@ static void music(void) {
 static void memory(void) {
 	start(&disc, PCE_CD_ARCADE);
 	check("the card's mark, $18C5 to $18C7", get(0xC5) << 16 | get(0xC6) << 8 | get(0xC7), 0xAA5503);
-	check("nothing where a Duo's is, $18C1 to $18C3", get(0xC1) << 16 | get(0xC2) << 8 | get(0xC3), 0xFFFFFF);
+	check("and at $18C1 to $18C3", get(0xC1) << 16 | get(0xC2) << 8 | get(0xC3), 0xAA5503);
 	p->cd->duo = true;
 	check("a Duo's mark", get(0xC1) << 16 | get(0xC2) << 8 | get(0xC3), 0xAA5503);
 	check("and nothing where a card's is", get(0xC5) << 16 | get(0xC6) << 8 | get(0xC7), 0xFFFFFF);
