@@ -40,6 +40,7 @@ static struct PceLink cable;
 static struct PceFar* far;
 static bool farMidway; // the network keeps the frame waiting, and the next call goes on with it
 static bool separate, farBusy, farFailed, farReset;
+static bool farHeard, farMet; // the other's greeting has come here; and ours has got there, or its first word has come
 static uint16_t farOther;
 static bool secondStarted; // it has the first's save memory
 enum { SHOW_SIDE, SHOW_STACKED, SHOW_FIRST, SHOW_SECOND, SHOWS };
@@ -584,27 +585,31 @@ static void unlinkSecond(void) {
 
 static void say(const char* text);
 
-// Separate: a packet of ours is this byte, and then what farlink.c says
-enum { FAR_PACKET = 5 };
+// Separate: a packet of ours is this byte, and then what farlink.c says; or a greeting, and whether the other's has come
+enum { FAR_PACKET = 5, FAR_GREETING = 6 };
 
 static void farLeave(void) {
 	pceFarFree(far);
 	far = NULL;
 	farMidway = false;
 	farReset = false;
+	farHeard = farMet = false;
 }
 
-// Plugs the cable in or out, as the session has it. Only between frames
+// Plugs the cable in or out, as the session has it. Only between frames. What's said before the other knows who is on
+// the cable is lost, and farlink.c says everything once, so it goes in when both are known to hear each other
 static void farPlug(void) {
 	bool const joined = separate && loaded && arqLinkSessionOnCable();
 	uint16_t const other = joined ? arqLinkSessionCable(arqLinkSessionCable(0) == arqLinkSessionSelf()) : 0;
-	if (far && (!joined || other != farOther)) {
+	if (!joined || other != farOther) {
+		if (far) {
+			say("Link cable out");
+		}
 		farLeave();
-		say("Link cable out");
+		farOther = other;
 	}
 	farFailed &= joined;
-	if (joined && !far && !farFailed) {
-		farOther = other;
+	if (joined && !far && !farFailed && farMet) {
 		far = pceFarNew(&pce, arqLinkSessionCable(0) == arqLinkSessionSelf() ? 0 : 1);
 		say("Link cable in");
 	}
@@ -617,20 +622,36 @@ static void farCable(void) {
 }
 
 static void farPacket(const uint8_t* packet, size_t size, uint16_t from) {
-	if (size < 2 || packet[0] != FAR_PACKET || !arqLinkSessionPartner(from)) {
+	if (size < 2 || (packet[0] != FAR_PACKET && packet[0] != FAR_GREETING) || !arqLinkSessionPartner(from)) {
 		return;
 	}
 	farCable();
+	if (!far && from == farOther) {
+		farHeard = true;
+		farMet |= packet[0] == FAR_PACKET || packet[1];
+		farCable();
+	}
+	if (packet[0] == FAR_GREETING) {
+		return;
+	}
 	if (far && from == farOther && !pceFarTake(far, packet + 1, size - 1)) {
 		farFailed = true;
 	}
 }
 
+// Every frame until the cable is in
+static void farGreet(void) {
+	if (!far && !farFailed && loaded && arqLinkSessionOnCable()) {
+		arqLinkSessionSend((const uint8_t[]) { FAR_GREETING, farHeard }, 2);
+	}
+}
+
 static const struct ArqLinkSession farSession = {
-	.protocol = "arqPCE link 1",
+	.protocol = "arqPCE link 2",
 	.players = 1,
 	.cableChanged = farCable,
 	.packet = farPacket,
+	.frame = farGreet,
 };
 
 // Says what there is to say, and whether the frame is done
