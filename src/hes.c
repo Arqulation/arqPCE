@@ -60,11 +60,11 @@ void hesPlay(struct Pce* p, uint8_t song) {
 }
 
 // What runs once the song's start has returned: interrupts on, and round and round. It's where the console has nothing
-static const uint8_t wait[4] = { 0x58, 0x80, 0xFE, 0xEA }; // CLI, BRA to itself
+static const uint8_t waitLoop[4] = { 0x58, 0x80, 0xFE, 0xEA }; // CLI, BRA to itself
 #define WAIT_AT 0x1C00
 
 uint8_t hesWait(uint32_t address) {
-	return wait[address & 3];
+	return waitLoop[address & 3];
 }
 
 // After a reset: the processor as the file's header has it, about to start the song
