@@ -95,7 +95,8 @@ network is slower Together is the better choice: both consoles run on each devic
 
 - Overclock on the PC-FX.
 - Games that stop when overclocked: of 584 cards five (three games) did within 30 seconds at one of the two speeds or
-  both. Why hasn't been looked into.
+  both. The three still run, each in a waiting loop of its own; one waits for a counter to be 8, and at another speed
+  never sees it.
 - HES files that need memory of a CD-ROM² unit: the format's specification has none.
 - CD+G, the graphics some music discs carry. The subchannels it comes in are there.
 - HuCards with other mappings.
