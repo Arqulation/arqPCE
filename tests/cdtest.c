@@ -546,6 +546,16 @@ static void music(void) {
 	check("played up to the data track", status(), 0);
 	near("which takes, in ms", (double) (passed - from) * 1000 / PCE_CLOCK, 1000, 40);
 
+	// A search alone: the drive waits there, and says so
+	command((uint8_t[10]) { 0xD8, 0, 0x03, 0, 0, 0, 0, 0, 0, 0x80 }, 10);
+	check("a search for track 3", status(), 0);
+	uint8_t sought[10];
+	command((uint8_t[10]) { 0xDD }, 10);
+	answer(sought, 10);
+	status();
+	check("where it is: paused, track 3", sought[0] << 16 | sought[2] << 8 | sought[3], 0x020301);
+	check("at the place searched for", sought[7] << 16 | sought[8] << 8 | sought[9], 0x002200);
+
 	// The third track, over and over, fading
 	command((uint8_t[10]) { 0xD8, 1, 0x03, 0, 0, 0, 0, 0, 0, 0x80 }, 10);
 	check("track 3 by its number", status(), 0);

@@ -94,7 +94,7 @@ struct CdState {
 	uint8_t part;       // which quarter of the sector plays next, and when
 	int32_t partAt;
 	uint8_t partRest;
-	uint8_t q[12];      // subchannel Q of the sector it last played
+	uint8_t q[12];      // subchannel Q of the sector it last played or searched for
 
 	// The interface unit
 	uint8_t mask;       // $1802
@@ -206,5 +206,7 @@ void driveLoaded(struct Cd* c);
 void driveMusicEnd(struct Cd* c, int32_t now);  // the music is where it should stop
 const uint8_t* driveRaw(struct Cd* c, int32_t lba);
 
+// The subchannel Q of a sector is where the drive now is
+void cdTakeQ(struct CdState* s, const uint8_t* raw);
 // Music starts at sector lba
 void cdPlay(struct CdState* s, int32_t now, int32_t lba);
