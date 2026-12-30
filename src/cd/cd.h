@@ -151,6 +151,7 @@ struct Cd {
 	struct PceDisc disc;
 	bool noDisc;        // the tray is open
 	bool duo;           // the 192 KiB are a Duo's own, not on a card
+	bool american;      // the card is made for a TurboGrafx-16, whose slot has the data lines in the opposite order
 	bool standard;      // the PC-FX's drive, which takes the commands of the SCSI-2 standard
 	bool attention;     // the program holds the bus's ATN, which only the PC-FX's has
 	bool quick;         // a drive that finds and reads data four times as fast

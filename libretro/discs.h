@@ -29,4 +29,4 @@ struct PceDisc discsFirst(void);
 // The drive that swapped discs go in, when it's not discsInsert's
 void discsDrive(struct Cd* drive);
 // Plugs the unit in and the disc into it. express: the card is the Games Express one.
-bool discsInsert(struct Pce* p, bool express);
+bool discsInsert(struct Pce* p, bool american, bool express);

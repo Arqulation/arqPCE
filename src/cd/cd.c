@@ -420,8 +420,11 @@ uint8_t cdRead(struct Pce* p, int32_t now, unsigned address) {
 	struct Cd* const c = p->cd;
 	struct CdState* const s = &c->s;
 	if ((address & 0xF0) == 0xC0) {
-		// The Super System Card's mark, at $18C5, or the one of a Duo's own memory, at $18C1
-		static const uint8_t mark[4] = { 0xFF, 0xAA, 0x55, 0x03 };
+		// The Super System Card's mark, at $18C5, or the one of a Duo's own memory, at $18C1. An American card gives
+		// the same bits on lines that slot has in the opposite order; a Duo's memory isn't in the slot.
+		static const uint8_t own[4] = { 0x00, 0xAA, 0x55, 0x03 };
+		static const uint8_t card[2][4] = { { 0xFF, 0xAA, 0x55, 0x03 }, { 0xFF, 0x55, 0xAA, 0xC0 } };
+		const uint8_t* const mark = c->duo ? own : card[c->american];
 		return c->memory >= PCE_CD_SUPER && (address & 12) == (c->duo ? 0 : 4) ? mark[address & 3] : 0xFF;
 	}
 	cdRun(p, now);

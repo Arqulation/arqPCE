@@ -8,6 +8,7 @@
 //   --model M        engine, turbografx or supergrafx
 //   --cd FILE        a disc image for the CD-ROM² unit (or none: an open tray)
 //   --card M         the unit's memory: plain, super, duo (a Duo's own) or arcade (arcade)
+//   --american       the System Card is an American one
 //   --quick          its fast drive
 //   --cd-log         each command the drive gets, on stderr
 //   --mode M         exact, balanced or fast
@@ -128,7 +129,7 @@ int main(int argc, char** argv) {
 	const char* cd = NULL;
 	bool memoryBase = false;
 	enum PceCdMemory card = PCE_CD_ARCADE;
-	bool duo = false, quick = false, moves = false;
+	bool duo = false, american = false, quick = false, moves = false;
 	uint32_t play = 0;
 	const char* tracePath = NULL;
 	struct Hold holds[256];
@@ -144,6 +145,8 @@ int main(int argc, char** argv) {
 			model = *v == 's' ? PCE_SUPERGRAFX : *v == 't' ? PCE_TURBOGRAFX : PCE_PC_ENGINE, i++;
 		} else if (!strcmp(a, "--cd")) {
 			cd = v, i++;
+		} else if (!strcmp(a, "--american")) {
+			american = true;
 		} else if (!strcmp(a, "--memory-base")) {
 			memoryBase = true;
 		} else if (!strcmp(a, "--card")) {
@@ -215,6 +218,7 @@ int main(int argc, char** argv) {
 			return 2;
 		}
 		p->cd->duo = duo;
+		p->cd->american = american;
 		p->cd->quick = quick;
 		p->cd->log = logCommand;
 	}

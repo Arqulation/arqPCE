@@ -174,7 +174,7 @@ void discsClose(void) {
 	discs = listed = discIndex = 0;
 }
 
-bool discsInsert(struct Pce* p, bool express) {
+bool discsInsert(struct Pce* p, bool american, bool express) {
 	static const struct OptionChoice cards[] = { { "plain", PCE_CD_PLAIN }, { "super", PCE_CD_SUPER }, { "arcade", PCE_CD_ARCADE } };
 	struct PceDisc const d = imageDisc(disc);
 	enum PceCdMemory memory = (enum PceCdMemory) optionChoice(environ_cb, "arq_pce_cd_memory", cards, 3, PCE_CD_ARCADE);
@@ -184,6 +184,7 @@ bool discsInsert(struct Pce* p, bool express) {
 		return false;
 	}
 	p->cd->duo = express;
+	p->cd->american = american;
 	drive = p->cd;
 	return true;
 }

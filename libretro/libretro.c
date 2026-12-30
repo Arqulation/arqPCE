@@ -977,7 +977,7 @@ static bool loadDisc(const char* path) {
 	}
 	bool american = false, express = false;
 	uint8_t* const card = discsCard(&size, &american, &express);
-	bool const ok = card && pceLoad(&pce, card, size, modelFor(american ? PCE_TURBOGRAFX : PCE_PC_ENGINE)) && discsInsert(&pce, express)
+	bool const ok = card && pceLoad(&pce, card, size, modelFor(american ? PCE_TURBOGRAFX : PCE_PC_ENGINE)) && discsInsert(&pce, american, express)
 		&& (optionIs(environ_cb, "arq_pce_memory_base", "disabled") || pceAddMemoryBase(&pce));
 	free(card);
 	if (!ok) {
