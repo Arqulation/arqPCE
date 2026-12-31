@@ -94,8 +94,9 @@ With a PC-FX disc only the volumes, Sprite Limit, Turbo Buttons, Run + Select Re
 Disc Speed and Archives apply, so the others aren't listed.
 
 On 64-bit ARM, 32-bit ARM (ARMv7) and x86-64 a PC-FX game's program is recompiled, which changes its
-speed and nothing else: a state is the same to the byte. `ARQPCE_JIT=0` in the environment turns that off. Other
-processors run it an instruction at a time.
+speed and nothing else: a state is the same to the byte. `ARQPCE_JIT=0` in the environment turns that off. On other
+processors, and where a system lets no program make code, it runs in blocks prepared beforehand, which most often is
+slower than recompiled and faster than an instruction at a time; `ARQPCE_JIT=2` has that anywhere.
 
 ## Cheats
 

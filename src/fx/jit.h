@@ -8,7 +8,8 @@
 // The V810's recompiler, Arqulators' (cpu/v810/v810jit.inc), as the PC-FX has it. A machine ends up the same with it or
 // without.
 //
-// ARQPCE_JIT=0 turns it off; ARQPCE_JITSTATS=1 tells what it did; ARQPCE_JITDUMP=folder writes each block's code there.
+// ARQPCE_JIT=0 turns it off, 2 has blocks of operations (v810ops.inc) instead of code; ARQPCE_JITSTATS=1 tells what it
+// did; ARQPCE_JITDUMP=folder writes each block's code there.
 
 #include "v810jit.h"
 
