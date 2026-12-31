@@ -55,6 +55,38 @@ static void setLimit(struct Fx* f) {
 	f->limit = drive < f->others ? drive : f->others;
 }
 
+// --- Overclocked ---
+
+static inline bool faster(const struct Fx* f) {
+	return __builtin_expect(f->speed.times != f->speed.over, 0);
+}
+
+// The first of the processor's clocks that's at or after one of the console's
+static int32_t ownClock(const struct Fx* f, int32_t at) {
+	int64_t const n = (int64_t) at * f->speed.times;
+	int64_t const own = (n > 0 ? n + f->speed.over - 1 : n) / f->speed.over;
+	return at == INT32_MIN ? at : own > INT32_MAX ? INT32_MAX : (int32_t) own;
+}
+
+static void toConsole(struct Fx* f) {
+	struct FxSpeed* const p = &f->speed;
+	p->own = f->s.cpu.clock;
+	p->was = f->s.cpu.clock = (int32_t) ((int64_t) p->own * p->over / p->times);
+	f->limit = p->due;
+}
+
+static void toOwn(struct Fx* f) {
+	struct FxSpeed* const p = &f->speed;
+	f->s.cpu.clock = p->own + ownClock(f, f->s.cpu.clock - p->was); // (a chip may have made it wait)
+	p->due = f->limit;
+	f->limit = ownClock(f, p->due);
+}
+
+void fxSetSpeed(struct Fx* f, unsigned times, unsigned over) {
+	f->speed.times = (int32_t) times;
+	f->speed.over = (int32_t) over;
+}
+
 // A program that takes the disc's bytes itself has the drive's next one due every few loads. While nothing else is,
 // only the drive has to go on.
 static bool driveOnly(struct Fx* f) {
@@ -193,7 +225,7 @@ static inline bool onlyTells(const struct FxState* s, uint32_t a, bool wide) {
 	}
 }
 
-static uint32_t portRead(struct Fx* f, uint32_t a, bool wide) {
+static uint32_t portReadNow(struct Fx* f, uint32_t a, bool wide) {
 	struct FxState* const s = &f->s;
 	f->loop.looks = true;
 	f->loop.changed |= driveOnly(f);
@@ -251,7 +283,7 @@ static uint32_t portRead(struct Fx* f, uint32_t a, bool wide) {
 	return v;
 }
 
-static void portWrite(struct Fx* f, uint32_t a, uint32_t v, bool wide) {
+static void portWriteNow(struct Fx* f, uint32_t a, uint32_t v, bool wide) {
 	struct FxState* const s = &f->s;
 	// King's memory, and which of its registers is selected: nothing that's due depends on them
 	if (a >> 8 == 6 && (!(a & 4) || s->kingSelect == FX_KING_DATA) && settled(f)) {
@@ -305,6 +337,26 @@ static void portWrite(struct Fx* f, uint32_t a, uint32_t v, bool wide) {
 	}
 	updateIrq(f);
 	setLimit(f);
+}
+
+static uint32_t portRead(struct Fx* f, uint32_t a, bool wide) {
+	if (!faster(f)) {
+		return portReadNow(f, a, wide);
+	}
+	toConsole(f);
+	uint32_t const v = portReadNow(f, a, wide);
+	toOwn(f);
+	return v;
+}
+
+static void portWrite(struct Fx* f, uint32_t a, uint32_t v, bool wide) {
+	if (!faster(f)) {
+		portWriteNow(f, a, v, wide);
+		return;
+	}
+	toConsole(f);
+	portWriteNow(f, a, v, wide);
+	toOwn(f);
 }
 
 // --- Memory ---
@@ -433,8 +485,9 @@ static inline void again(struct Fx* f, struct V810* c, uint32_t from) {
 	}
 	if (l->limit == f->limit && l->psw == c->psw && l->loaded == c->loaded && l->stored == c->stored && !memcmp(l->r, c->r, sizeof l->r)) {
 		if (++l->times >= 2) {
-			int32_t const round = c->clock - l->clock, most = f->limit < f->cd.s.partAt ? f->limit : f->cd.s.partAt;
-			int32_t const due = l->looks && f->driveAt < most ? f->driveAt : most;
+			int32_t const round = c->clock - l->clock, part = faster(f) ? ownClock(f, f->cd.s.partAt) : f->cd.s.partAt;
+			int32_t const drive = faster(f) ? ownClock(f, f->driveAt) : f->driveAt, most = f->limit < part ? f->limit : part;
+			int32_t const due = l->looks && drive < most ? drive : most;
 			if (round > 0 && due - c->clock > round) { // (nor is a trap in it, or it had gone off)
 				c->clock += (due - c->clock - 1) / round * round;
 			}
@@ -571,6 +624,10 @@ void fxRunFrame(struct Fx* f) {
 	f->stale = f->loop.changed = true; // the clock started again, and a disc may have been changed
 	updateIrq(f);
 	setLimit(f);
+	if (faster(f)) {
+		f->speed.own = f->speed.was = 0;
+		toOwn(f);
+	}
 	while (!s->frameDone) {
 		while (s->cpu.clock < f->limit) {
 #if FX_JIT
@@ -588,8 +645,14 @@ void fxRunFrame(struct Fx* f) {
 				s->cpu.clock = f->limit;
 			}
 		}
+		if (faster(f)) {
+			toConsole(f);
+		}
 		if (!driveOnly(f)) {
 			catchUp(f);
+		}
+		if (faster(f) && !s->frameDone) {
+			toOwn(f);
 		}
 	}
 	fxVideoWhole(f);

@@ -93,7 +93,6 @@ network is slower Together is the better choice: both consoles run on each devic
 
 ## Not done
 
-- Overclock on the PC-FX.
 - Games that stop when overclocked: of 584 cards five (three games) did within 30 seconds at one of the two speeds or
   both. The three still run, each in a waiting loop of its own; one waits for a counter to be 8, and at another speed
   never sees it.

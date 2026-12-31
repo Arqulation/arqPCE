@@ -73,7 +73,8 @@ A PC-FX disc is known by itself, and needs that console's BIOS there instead: `p
   the picture a line at a time. Fast also counts the processor's time an instruction at a time, and leaves out its
   waits for the display. States load in any of them. Nearly all American games refuse to run with Console set to PC
   Engine; Automatic plays both. Overclock gives the processor 1.5 or 3 times the cycles in the same time, which takes
-  out slowdown; some games go wrong with it.
+  out slowdown; some games go wrong with it. On the PC-FX it asks much more of the device: a slow handheld that keeps up
+  without it may not with it.
 - **Video**: Crop Borders, and Sprite Limit: No Limit draws what the console leaves out past 16 sprites on a line. The
   game can't tell.
 - **Audio**: Sound Chip, the first consoles' HuC6280 or the later HuC6280A. CD Volume and ADPCM Volume.
@@ -90,7 +91,7 @@ A PC-FX disc is known by itself, and needs that console's BIOS there instead: `p
   A PC-FX has its 128 KB backup cartridge plugged in, already formatted; its saves are in the `.srm` after the
   console's own.
 
-With a PC-FX disc only the volumes, Sprite Limit, Turbo Buttons, Run + Select Reset, Left Stick as D-Pad, Mouse Speed,
+With a PC-FX disc only Overclock, the volumes, Sprite Limit, Turbo Buttons, Run + Select Reset, Left Stick as D-Pad, Mouse Speed,
 Disc Speed and Archives apply, so the others aren't listed.
 
 On 64-bit ARM, 32-bit ARM (ARMv7) and x86-64 a PC-FX game's program is recompiled, which changes its

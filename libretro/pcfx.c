@@ -59,6 +59,10 @@ void pcfxPort(unsigned port, enum PcfxPort kind, uint32_t buttons, int x, int y)
 	fx->motionY[port] = y;
 }
 
+void pcfxSpeed(unsigned times, unsigned over) {
+	fxSetSpeed(fx, times, over);
+}
+
 void pcfxEverySprite(bool on) {
 	fx->everySprite = on;
 }

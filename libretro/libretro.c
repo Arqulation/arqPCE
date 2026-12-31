@@ -223,7 +223,7 @@ void retro_get_system_info(struct retro_system_info* info) {
 // The options that only a PC Engine has aren't listed for a PC-FX disc
 static void showOptions(void) {
 	static const char* const names[] = {
-		"arq_pce_mode", "arq_pce_model", "arq_pce_system_card", "arq_pce_overclock", "arq_pce_crop", "arq_pce_sound_chip", "arq_pce_cd_memory", "arq_pce_memory_base",
+		"arq_pce_mode", "arq_pce_model", "arq_pce_system_card", "arq_pce_crop", "arq_pce_sound_chip", "arq_pce_cd_memory", "arq_pce_memory_base",
 	};
 	for (unsigned i = 0; i < sizeof names / sizeof *names; i++) {
 		struct retro_core_option_display const d = { names[i], !isFx };
@@ -510,12 +510,14 @@ static void readOptions(void) {
 		: optionIs(environ_cb, "arq_pce_mode", "balanced") ? PCE_BALANCED : PCE_EXACT;
 	pce.overscan = optionIs(environ_cb, "arq_pce_crop", "disabled");
 	pce.everySprite = optionIs(environ_cb, "arq_pce_sprite_limit", "none");
+	bool const triple = optionIs(environ_cb, "arq_pce_overclock", "3x"), half = optionIs(environ_cb, "arq_pce_overclock", "1.5x");
 	if (isFx) {
 		pcfxEverySprite(pce.everySprite);
+		pcfxSpeed(triple || half ? 3 : 1, half ? 2 : 1);
 	} else if (loaded) {
 		// Two consoles on a cable count each other's cycles
 		bool const alone = !second && !separate;
-		pceSetSpeed(&pce, !alone ? 3 : optionIs(environ_cb, "arq_pce_overclock", "3x") ? 1 : optionIs(environ_cb, "arq_pce_overclock", "1.5x") ? 2 : 3);
+		pceSetSpeed(&pce, !alone ? 3 : triple ? 1 : half ? 2 : 3);
 	}
 	static const struct OptionChoice turbos[] = { { "off", 0 }, { "x y", TURBO_XY }, { "i", TURBO_I }, { "ii", TURBO_II },
 		{ "both", TURBO_I | TURBO_II } };

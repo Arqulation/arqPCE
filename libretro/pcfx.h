@@ -30,6 +30,7 @@ void pcfxReset(void);
 // buttons as the pad sends them: I to VI, Select, Run, up, right, down, left, then the switches in bits 12 and 14.
 // A mouse has its two in bits 16 and 17.
 void pcfxPort(unsigned port, enum PcfxPort kind, uint32_t buttons, int x, int y);
+void pcfxSpeed(unsigned times, unsigned over); // the processor's, against the console's
 void pcfxEverySprite(bool on); // more than the chips' 16 on a line
 bool pcfxPoke(uint32_t address, uint8_t value); // a cheat's; false outside the main memory
 void pcfxRun(struct PcfxFrame* frame, bool unseen); // unseen: no picture is made

@@ -167,6 +167,7 @@ int main(int argc, char** argv) {
 		}
 		// With FXUNSEEN=n only every nth frame is seen, and the state after each must be as it would be
 		fx.everySprite = getenv("FXEVERY") != NULL;
+		fxSetSpeed(&fx, getenv("FXSPEED") ? (unsigned) atoi(getenv("FXSPEED")) : 2, 2); // in halves: 3 is 1.5 times
 		fx.unseen = getenv("FXUNSEEN") && frame % (unsigned) atoi(getenv("FXUNSEEN"));
 		fxRunFrame(&fx);
 		// With FXEACH, what the processor and its memory are after each frame, to find where two runs part

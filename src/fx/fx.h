@@ -156,6 +156,13 @@ struct Fx {
 	int16_t sound[2 * MIXER_ROOM]; // the frame's, at PCE_SOUND_RATE
 	unsigned soundFrames;
 	struct PsgFast psgFast;
+	// Overclocked, a frame's clocks are times as many over (0 or 1 of each: as the console's). The processor's clock and
+	// limit are in its own then while it runs, and in the console's, as all else always is, once a port is used.
+	struct FxSpeed {
+		int32_t times, over;
+		int32_t own, was; // the processor's clock as the port was used, and that in the console's
+		int32_t due;      // the limit in the console's
+	} speed;
 	int32_t limit;
 	int32_t others; // and without the drive
 	int32_t driveAt; // its next event, which may be before the limit: only a port shows it
@@ -184,6 +191,8 @@ void fxReset(struct Fx* f);
 // A cheat's: a byte of the main memory
 bool fxPoke(struct Fx* f, uint32_t address, uint8_t value);
 void fxRunFrame(struct Fx* f);
+// The processor has times clocks for every over the console's has. Between frames; states are the same with it
+void fxSetSpeed(struct Fx* f, unsigned times, unsigned over);
 // Between frames
 size_t fxStateSize(void);
 void fxSave(struct Fx* f, uint8_t* data);
