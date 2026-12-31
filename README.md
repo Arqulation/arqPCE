@@ -57,7 +57,7 @@ Discs need a System Card, dumped from your own, in the frontend's system folder:
 | File | Card |
 | --- | --- |
 | `syscard3.pce` | Super System Card 3.0, which runs nearly every disc |
-| `syscard3u.pce` | Its American version |
+| `syscard3u.pce` | Its American version. `syscard3.pce` can be the American one too |
 | `syscard2.pce`, `syscard2u.pce` | System Card 2.0, and its American version |
 | `syscard1.pce` | System Card 1.0 |
 | `gexpress.pce` | The card that Games Express's discs need |

@@ -249,6 +249,17 @@ uint8_t* discsBios(size_t* size) {
 	return NULL;
 }
 
+// Whether a System Card is an American one, whatever its file is called. A 3.0 says so by which of its memory's two marks
+// it looks for at $18C5: LDA $18C5, CMP #$55 or #$AA. The older ones go by the name.
+static bool isAmerican(const uint8_t* card, size_t size, bool named) {
+	for (size_t i = 0; i + 5 <= size; i++) {
+		if (!memcmp(card + i, "\xAD\xC5\x18\xC9", 4) && (card[i + 4] == 0x55 || card[i + 4] == 0xAA)) {
+			return card[i + 4] == 0x55;
+		}
+	}
+	return named;
+}
+
 uint8_t* discsCard(size_t* size, bool* american, bool* express) {
 	const char* dir = NULL;
 	if (!environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &dir) || !dir) {
@@ -274,7 +285,7 @@ uint8_t* discsCard(size_t* size, bool* american, bool* express) {
 			*size = data ? fread(data, 1, 0x100001, f) : 0;
 			fclose(f);
 			if (*size >= 0x2000 && *size <= 0x100000) {
-				*american = cards[i].american;
+				*american = isAmerican(data, *size, cards[i].american);
 				*express = i == CARDS - 1;
 				if (own && !*express) {
 					say("arqPCE: this disc needs the Games Express card, gexpress.pce, in the system folder");
