@@ -16,8 +16,8 @@ set(APP_MIME application/x-cue application/x-chd application/zip)
 # The console's screen: the window is a multiple of it before a game says its own.
 set(APP_WINDOW 292 224)
 # The game list's files (archives too), and what's looked for inside an archive.
-set(APP_EXTENSIONS pce sgx hes cue chd ccd iso m3u zip 7z)
-set(APP_ARCHIVED pce sgx hes cue ccd iso)
+set(APP_EXTENSIONS pce sgx hes cue chd ccd iso m3u mds ecm zip 7z)
+set(APP_ARCHIVED pce sgx hes cue ccd iso mds ecm)
 # The systems: each one's key (its folder setting is <key>_folder), name, and the folder names it's
 # found by in the Games folder (its key and these, any case).
 set(APP_SYSTEMS pcengine pcenginecd supergrafx pcfx)
