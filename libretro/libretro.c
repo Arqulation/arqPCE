@@ -1008,30 +1008,45 @@ static bool loadDisc(const char* path) {
 	return ok;
 }
 
+// A card's file, read whole: a .zip's or .7z's first card, or "archive#card" as a frontend names one picked in it.
+// super is whether it's named as a SuperGrafx's.
+static uint8_t* cardRead(const char* path, size_t* size, bool* super) {
+	uint8_t* data = NULL;
+	*super = named(path, "sgx");
+	if (path_is_compressed_file(path)) {
+		struct string_list* const games = file_archive_get_file_list(path, CARD_EXTENSIONS);
+		if (games && games->size) {
+			*super = named(games->elems[0].data, "sgx");
+			data = archiveRead(path, games->elems[0].data, size);
+		}
+		string_list_free(games);
+		return data;
+	}
+	const char* const inside = strrchr(path, '#');
+	data = readFile(path, size);
+	if (!data && inside) {
+		char archive[4096];
+		snprintf(archive, sizeof archive, "%.*s", (int) (inside - path), path);
+		data = archiveRead(archive, inside + 1, size);
+	}
+	return data;
+}
+
+// For the app, which hashes the card for its achievements
+uint8_t* arqPceCard(const char* path, size_t* size);
+uint8_t* arqPceCard(const char* path, size_t* size) {
+	bool super;
+	return cardRead(path, size, &super);
+}
+
 static bool loadCard(const struct retro_game_info* game) {
 	// A frontend may hand over a whole .zip or .7z: then it's the first game in it
 	const uint8_t* data = game->data;
 	size_t size = game->size;
 	uint8_t* own = NULL;
 	bool super = named(game->path, "sgx");
-	if (game->path && path_is_compressed_file(game->path)) {
-		struct string_list* const games = file_archive_get_file_list(game->path, CARD_EXTENSIONS);
-		if (games && games->size) {
-			super = named(games->elems[0].data, "sgx");
-			own = archiveRead(game->path, games->elems[0].data, &size);
-		}
-		string_list_free(games);
-		data = own;
-	} else if (!data) {
-		// A game picked inside an archive is "archive#game"
-		const char* const inside = game->path ? strrchr(game->path, '#') : NULL;
-		own = readFile(game->path, &size);
-		if (!own && inside) {
-			char archive[4096];
-			snprintf(archive, sizeof archive, "%.*s", (int) (inside - game->path), game->path);
-			own = archiveRead(archive, inside + 1, &size);
-		}
-		data = own;
+	if (game->path && (!data || path_is_compressed_file(game->path))) {
+		data = own = cardRead(game->path, &size, &super);
 	}
 	bool const ok = data && (hesIs(data, size) ? hesLoad(&pce, data, size)
 		: pceLoad(&pce, data, size, modelFor(super ? PCE_SUPERGRAFX : PCE_TURBOGRAFX)));
