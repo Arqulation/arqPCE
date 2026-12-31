@@ -14,6 +14,7 @@
 // libretro.c's: whether a disc is loaded
 bool arqPceDisc(void);
 bool arqPceFx(void); // and whether it's a PC-FX's
+const char* arqPceImage(void); // the disc's image, in its archive if it's in one
 uint8_t* arqPceCard(const char* path, size_t* size); // a card's file, unpacked if it's in an archive
 
 // A card read for its achievements' hash as the core reads it: from an archive, the card in it, not the archive.
@@ -56,14 +57,25 @@ static void cardClose(void* file) {
 
 static struct rc_hash_filereader cardReader = { cardOpen, cardSeek, cardTell, cardRead, cardClose };
 
+// A disc read for its hash from the image the core has open, so that an archive isn't unpacked a second time.
+static void* discOpenTrack(const char* path, uint32_t track) {
+	(void) path;
+	return appDiscReader.open_track(arqPceImage(), track);
+}
+
+static struct rc_hash_cdreader discReader = { .open_track = discOpenTrack };
+
 static uint32_t cheevosConsole(const uint8_t* data, size_t size) {
 	(void) data;
 	(void) size;
 	rc_hash_init_custom_filereader(arqPceDisc() ? NULL : &cardReader);
+	discReader.read_sector = appDiscReader.read_sector;
+	discReader.close_track = appDiscReader.close_track;
+	discReader.first_track_sector = appDiscReader.first_track_sector;
 	return arqPceFx() ? RC_CONSOLE_PCFX : arqPceDisc() ? RC_CONSOLE_PC_ENGINE_CD : RC_CONSOLE_PC_ENGINE;
 }
 
 const struct AppHooks appHooks = {
 	.cheevosConsole = cheevosConsole,
-	.cheevosCdreader = &appDiscReader,
+	.cheevosCdreader = &discReader,
 };

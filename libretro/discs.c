@@ -161,6 +161,12 @@ bool discsOpen(const char* path) {
 	return true;
 }
 
+// For the app, which hashes the disc for its achievements: the image loaded, in the archive as it's open here
+const char* arqPceImage(void);
+const char* arqPceImage(void) {
+	return imagePath;
+}
+
 void discsClose(void) {
 	drive = NULL;
 	if (disc) {
