@@ -223,7 +223,7 @@ unsigned retro_api_version(void) {
 void retro_get_system_info(struct retro_system_info* info) {
 	memset(info, 0, sizeof(*info));
 	info->library_name = "arqPCE";
-	info->library_version = "1.0.1";
+	info->library_version = "1.1";
 	info->valid_extensions = EXTENSIONS;
 	info->need_fullpath = true;
 	info->block_extract = true;
