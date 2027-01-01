@@ -156,7 +156,7 @@ struct Fx {
 	int16_t sound[2 * MIXER_ROOM]; // the frame's, at PCE_SOUND_RATE
 	unsigned soundFrames;
 	struct PsgFast psgFast;
-	// Overclocked, a frame's clocks are times as many over (0 or 1 of each: as the console's). The processor's clock and
+	// At another speed, a frame's clocks are times as many over (both the same: as the console's). The processor's clock and
 	// limit are in its own then while it runs, and in the console's, as all else always is, once a port is used.
 	struct FxSpeed {
 		int32_t times, over;

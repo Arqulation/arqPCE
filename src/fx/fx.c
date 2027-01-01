@@ -55,9 +55,9 @@ static void setLimit(struct Fx* f) {
 	f->limit = drive < f->others ? drive : f->others;
 }
 
-// --- Overclocked ---
+// --- At another speed ---
 
-static inline bool faster(const struct Fx* f) {
+static inline bool otherSpeed(const struct Fx* f) {
 	return __builtin_expect(f->speed.times != f->speed.over, 0);
 }
 
@@ -340,7 +340,7 @@ static void portWriteNow(struct Fx* f, uint32_t a, uint32_t v, bool wide) {
 }
 
 static uint32_t portRead(struct Fx* f, uint32_t a, bool wide) {
-	if (!faster(f)) {
+	if (!otherSpeed(f)) {
 		return portReadNow(f, a, wide);
 	}
 	toConsole(f);
@@ -350,7 +350,7 @@ static uint32_t portRead(struct Fx* f, uint32_t a, bool wide) {
 }
 
 static void portWrite(struct Fx* f, uint32_t a, uint32_t v, bool wide) {
-	if (!faster(f)) {
+	if (!otherSpeed(f)) {
 		portWriteNow(f, a, v, wide);
 		return;
 	}
@@ -485,8 +485,8 @@ static inline void again(struct Fx* f, struct V810* c, uint32_t from) {
 	}
 	if (l->limit == f->limit && l->psw == c->psw && l->loaded == c->loaded && l->stored == c->stored && !memcmp(l->r, c->r, sizeof l->r)) {
 		if (++l->times >= 2) {
-			int32_t const round = c->clock - l->clock, part = faster(f) ? ownClock(f, f->cd.s.partAt) : f->cd.s.partAt;
-			int32_t const drive = faster(f) ? ownClock(f, f->driveAt) : f->driveAt, most = f->limit < part ? f->limit : part;
+			int32_t const round = c->clock - l->clock, part = otherSpeed(f) ? ownClock(f, f->cd.s.partAt) : f->cd.s.partAt;
+			int32_t const drive = otherSpeed(f) ? ownClock(f, f->driveAt) : f->driveAt, most = f->limit < part ? f->limit : part;
 			int32_t const due = l->looks && drive < most ? drive : most;
 			if (round > 0 && due - c->clock > round) { // (nor is a trap in it, or it had gone off)
 				c->clock += (due - c->clock - 1) / round * round;
@@ -624,7 +624,7 @@ void fxRunFrame(struct Fx* f) {
 	f->stale = f->loop.changed = true; // the clock started again, and a disc may have been changed
 	updateIrq(f);
 	setLimit(f);
-	if (faster(f)) {
+	if (otherSpeed(f)) {
 		f->speed.own = f->speed.was = 0;
 		toOwn(f);
 	}
@@ -645,13 +645,13 @@ void fxRunFrame(struct Fx* f) {
 				s->cpu.clock = f->limit;
 			}
 		}
-		if (faster(f)) {
+		if (otherSpeed(f)) {
 			toConsole(f);
 		}
 		if (!driveOnly(f)) {
 			catchUp(f);
 		}
-		if (faster(f) && !s->frameDone) {
+		if (otherSpeed(f) && !s->frameDone) {
 			toOwn(f);
 		}
 	}

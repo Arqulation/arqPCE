@@ -80,6 +80,12 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"A faster processor, which takes out slowdown. The game itself, its music and the picture keep their speed. "
 		"Some games go wrong with it. Not with Link Mode.",
 		NULL, "system", { { "off", "Off" }, { "1.5x", "1.5x" }, { "3x", "3x" }, { NULL, NULL } }, "off" },
+	{ "arq_pce_fx_speed", "Processor Speed", NULL,
+		"The PC-FX's processor against the console's own. Over 100% takes out slowdown and asks more of this device; under "
+		"it is slower than the console. The music and the picture keep their speed. Some games go wrong with it.",
+		NULL, "system", { { "25", "25%" }, { "50", "50%" }, { "75", "75%" }, { "100", "100%" }, { "125", "125%" }, { "150", "150%" },
+		{ "175", "175%" }, { "200", "200%" }, { "225", "225%" }, { "250", "250%" }, { "275", "275%" }, { "300", "300%" },
+		{ "325", "325%" }, { "350", "350%" }, { "375", "375%" }, { "400", "400%" }, { NULL, NULL } }, "100" },
 	{ "arq_pce_crop", "Crop Borders", NULL,
 		"On: only the game's picture is shown. Off: everything a television could show, with the borders around "
 		"it.",
@@ -223,12 +229,14 @@ void retro_get_system_info(struct retro_system_info* info) {
 // The options that only a PC Engine has aren't listed for a PC-FX disc
 static void showOptions(void) {
 	static const char* const names[] = {
-		"arq_pce_mode", "arq_pce_model", "arq_pce_system_card", "arq_pce_crop", "arq_pce_sound_chip", "arq_pce_cd_memory", "arq_pce_memory_base",
+		"arq_pce_mode", "arq_pce_model", "arq_pce_system_card", "arq_pce_overclock", "arq_pce_crop", "arq_pce_sound_chip", "arq_pce_cd_memory", "arq_pce_memory_base",
 	};
 	for (unsigned i = 0; i < sizeof names / sizeof *names; i++) {
 		struct retro_core_option_display const d = { names[i], !isFx };
 		environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, (void*) &d);
 	}
+	struct retro_core_option_display const speed = { "arq_pce_fx_speed", isFx };
+	environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, (void*) &speed);
 	struct retro_core_option_display const cards = { "arq_pce_link", !isFx && !pce.cd && !pce.hes.on };
 	environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, (void*) &cards);
 	struct retro_core_option_display const linked = { "arq_pce_link_screen", second != NULL };
@@ -510,14 +518,15 @@ static void readOptions(void) {
 		: optionIs(environ_cb, "arq_pce_mode", "balanced") ? PCE_BALANCED : PCE_EXACT;
 	pce.overscan = optionIs(environ_cb, "arq_pce_crop", "disabled");
 	pce.everySprite = optionIs(environ_cb, "arq_pce_sprite_limit", "none");
-	bool const triple = optionIs(environ_cb, "arq_pce_overclock", "3x"), half = optionIs(environ_cb, "arq_pce_overclock", "1.5x");
 	if (isFx) {
 		pcfxEverySprite(pce.everySprite);
-		pcfxSpeed(triple || half ? 3 : 1, half ? 2 : 1);
+		struct retro_variable v = { "arq_pce_fx_speed", NULL };
+		int const percent = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &v) && v.value ? atoi(v.value) : 100;
+		pcfxSpeed(percent < 25 || percent > 400 ? 100 : (unsigned) percent);
 	} else if (loaded) {
 		// Two consoles on a cable count each other's cycles
 		bool const alone = !second && !separate;
-		pceSetSpeed(&pce, !alone ? 3 : triple ? 1 : half ? 2 : 3);
+		pceSetSpeed(&pce, !alone ? 3 : optionIs(environ_cb, "arq_pce_overclock", "3x") ? 1 : optionIs(environ_cb, "arq_pce_overclock", "1.5x") ? 2 : 3);
 	}
 	static const struct OptionChoice turbos[] = { { "off", 0 }, { "x y", TURBO_XY }, { "i", TURBO_I }, { "ii", TURBO_II },
 		{ "both", TURBO_I | TURBO_II } };

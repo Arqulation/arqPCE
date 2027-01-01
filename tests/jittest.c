@@ -202,7 +202,8 @@ int main(int argc, char** argv) {
 				printf("no recompiler here\n");
 				return 0;
 			}
-			fxSetSpeed(f[k], n % 13 < 6 ? 1 : 3, n % 13 < 6 ? 1 : n % 13 < 9 ? 2 : 1); // overclocked, every other one
+			uint32_t const mixed = n * 2654435761u;
+			fxSetSpeed(f[k], mixed >> 27 & 1 ? 100 : 25 + (mixed >> 28) * 25, 100); // half of them at 25 to 400%
 			seed = n * 2654435761u | 1;
 			base = n % 4 == 2 ? 0x1A0000 : 0;
 			apart = n % 4 == 3 ? 0x100000 : 0;
