@@ -9,7 +9,7 @@ emulator's code.
 
 ## Status
 
-Version 1.1. All of 102 game discs get into their game or its menus, 101 with a real System Card
+Version 1.1.1. All of 102 game discs get into their game or its menus, 101 with a real System Card
 3.0 and a Games Express disc with that maker's own card. In ten minutes each of buttons pressed at random, none crashed.
 The one that stopped was the Games Express disc, which has been fixed since.
 
