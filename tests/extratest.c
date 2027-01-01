@@ -219,6 +219,30 @@ int main(int argc, char** argv) {
 	long const plain = rounds("off");
 	check("1.5 times the processor, in hundredths", (rounds("1.5x") * 100 + plain / 2) / plain, 150);
 	check("3 times", (rounds("3x") * 100 + plain / 2) / plain, 300);
+	for (unsigned percent = 25; percent <= 400; percent += 25) {
+		char value[8], what[64];
+		snprintf(value, sizeof value, "%u", percent);
+		snprintf(what, sizeof what, "the processor at %u%%, in hundredths", percent);
+		const char* const name = percent == 100 ? "off" : percent == 150 ? "1.5x" : percent == 300 ? "3x" : value;
+		check(what, (rounds(name) * 100 + plain / 2) / plain, percent);
+		// Run-ahead saves and loads every frame
+		p_retro_serialize(state[0], p_retro_serialize_size());
+		check("  and after a state is saved", (rounds(name) * 100 + plain / 2) / plain, percent);
+		static uint8_t straight[sizeof state[0]], again[sizeof state[0]];
+		p_retro_serialize(state[0], p_retro_serialize_size());
+		for (unsigned i = 0; i < 20; i++) {
+			frame(false);
+		}
+		p_retro_serialize(straight, p_retro_serialize_size());
+		p_retro_unserialize(state[0], p_retro_serialize_size());
+		for (unsigned i = 0; i < 20; i++) {
+			frame(false);
+			p_retro_serialize(again, p_retro_serialize_size());
+			p_retro_unserialize(again, p_retro_serialize_size());
+		}
+		p_retro_serialize(again, p_retro_serialize_size());
+		check("  twenty frames straight, and with a state loaded after each", memcmp(straight, again, p_retro_serialize_size()), 0);
+	}
 	size_t const size = p_retro_serialize_size();
 	p_retro_serialize(state[0], size);
 	set("arq_pce_overclock", "off");

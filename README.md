@@ -69,12 +69,12 @@ A PC-FX disc is known by itself, and needs that console's BIOS there instead: `p
 
 ## Options
 
-- **System**: Mode, Console, System Card and Overclock. Exact does everything when the console does. Balanced draws
+- **System**: Mode, Console, System Card and Processor Speed. Exact does everything when the console does. Balanced draws
   the picture a line at a time. Fast also counts the processor's time an instruction at a time, and leaves out its
   waits for the display. States load in any of them. Nearly all American games refuse to run with Console set to PC
-  Engine; Automatic plays both. Overclock gives the processor 1.5 or 3 times the cycles in the same time, which takes
-  out slowdown; some games go wrong with it. Processor Speed is the PC-FX's, 25% to 400% of the console's. Over 100% it asks
-  much more of the device: a slow handheld that keeps up without it may not with it.
+  Engine; Automatic plays both. Processor Speed is 25% to 400% of the console's own.
+  Over 100% takes out slowdown, and the music and the picture keep their speed; some games go wrong with it, and many at
+  25%. Over 100% a PC-FX asks much more of the device: a slow handheld that keeps up without it may not with it.
 - **Video**: Crop Borders, and Sprite Limit: No Limit draws what the console leaves out past 16 sprites on a line. The
   game can't tell.
 - **Audio**: Sound Chip, the first consoles' HuC6280 or the later HuC6280A. CD Volume and ADPCM Volume.

@@ -124,7 +124,10 @@ struct Pce {
 	struct MemoryBase* base; // or NULL
 	enum PceModel model;
 	enum PceMode mode;
-	int32_t fastCycle; // ticks a cycle at high speed: 3, or fewer than the console's (pceSetSpeed)
+	unsigned percent; // the processor's speed against the console's (pceSetSpeed)
+	int32_t fastCycle; // ticks a cycle at high speed: 3 on the console. To the nearest, if it's no whole number
+	uint32_t rate; // the ticks then, in 65536ths (else 0)
+	uint32_t part; // and what's left over of one
 	struct PceHes { // a music file is loaded, not a card (see hes.c)
 		bool on;
 		uint8_t song; // the one a reset starts
@@ -232,9 +235,9 @@ unsigned pceFarReruns(const struct PceFar* f);
 // The sound generator's version: the HuC6280A of later machines doesn't click when a level changes
 void pceSetCentredSound(struct Pce* p, bool centred);
 
-// How many ticks the processor's fast cycle takes: 3 on the console, 2 or 1 for one that does more in the same time.
-// Nothing else gets faster. A state is the same whichever it is.
-void pceSetSpeed(struct Pce* p, int32_t ticks);
+// The processor's high speed, in hundredths of the console's (25 to 400). Nothing else gets faster or slower, and a
+// state can be loaded at any.
+void pceSetSpeed(struct Pce* p, unsigned percent);
 // A cheat's: a byte at an address of the processor's 2 MiB. In a card's program it stays, and *undo is where (else
 // NULL), with what was there. False if there's no memory.
 bool pcePoke(struct Pce* p, uint32_t address, uint8_t value, uint8_t** undo, uint8_t* was);
@@ -281,6 +284,25 @@ void traceIo(const struct Pce* p, uint32_t address, uint8_t value, bool write);
 #endif
 void pceCpuReset(struct Pce* p);
 void pceCpuSpeed(struct Pce* p);
+
+// Its run and a transfer's rest where p->rate is set (cpupart.c)
+void pcePartRun(struct Pce* p, struct HuC6280* c);
+void pcePartTransfer(struct Pce* p, struct HuC6280* c, struct HuC6280Transfer t);
+
+uint8_t pceIoReadPart(struct Pce* p, struct HuC6280* c, uint32_t a);
+void pceIoWritePart(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t value);
+void pceStorePart(struct Pce* p, struct HuC6280* c, unsigned n, uint8_t value);
+
+// The ticks n cycles take, where a fast one is no whole number of them (p->rate)
+static inline int32_t pceTicks(struct Pce* p, const struct HuC6280* c, int32_t n) {
+	if (c->cycle == 12) {
+		return n * 12;
+	}
+	p->part += (uint32_t) n * p->rate;
+	int32_t const ticks = (int32_t) (p->part >> 16);
+	p->part &= 0xFFFF;
+	return ticks;
+}
 void pceCpuRebase(struct Pce* p, int32_t by);
 void pceCpuLoaded(struct Pce* p);
 void pceCpuIrq(struct Pce* p, unsigned line, bool active, int32_t at);

@@ -229,7 +229,7 @@ static void listen(struct CdState* s, int32_t now) {
 // The System Card reads data at its own pace, and never asks whether the next byte is there: a faster processor has to
 // find it sooner
 static int32_t paced(const struct Cd* c, int32_t time) {
-	return c->cycle ? time * c->cycle / 3 : time;
+	return c->percent > 100 ? (int32_t) ((int64_t) time * 100 / c->percent) : time;
 }
 
 // The byte on the bus has been taken, and REQ and ACK are both low again

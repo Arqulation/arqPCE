@@ -14,6 +14,7 @@
 //   HUC6280_OUT(m, c, b, v) the output port written, which held b
 //   HUC6280_LOOP(m, c)      a branch or a jump was taken back to c->pc, where an idle loop may be skipped
 //   HUC6280_FAST(m)         ticks a cycle at high speed (else 3)
+//   HUC6280_TICKS(m, c, n)  the ticks n cycles take (else n * c->cycle), for a cycle of no whole number of them
 //   HUC6280_PSG(m, c, r, v) the sound generator's register r written
 //
 // and, to run faster at the cost of when things happen within an instruction:
@@ -47,6 +48,9 @@
 #ifndef HUC6280_FAST
 #define HUC6280_FAST(m) 3
 #endif
+#ifndef HUC6280_TICKS
+#define HUC6280_TICKS(m, c, n) ((n) * (c)->cycle)
+#endif
 #ifndef HUC6280_PSG
 #define HUC6280_PSG(m, c, r, v) ((void) 0)
 #endif
@@ -69,9 +73,9 @@
 // CYCLE counts n cycles as they pass, and MORE the ones that not every run of an instruction takes
 #ifdef HUC6280_WHOLE
 #define CYCLE(n) ((void) 0)
-#define MORE(n) (c->clock += (n) * c->cycle)
+#define MORE(n) (c->clock += HUC6280_TICKS(m, c, n))
 #else
-#define CYCLE(n) (c->clock += (n) * c->cycle)
+#define CYCLE(n) (c->clock += HUC6280_TICKS(m, c, n))
 #define MORE(n) ((void) 0)
 #endif
 
@@ -228,7 +232,7 @@ static __attribute__((cold, unused)) void HUC6280_NAME(Loaded)(struct HuC6280* c
 		*flags[n] = b != 0;
 	}
 	// (a machine whose fast cycle is another says so again itself)
-	c->cycle = c->cycle >= 1 && c->cycle <= 3 ? 3 : 12;
+	c->cycle = c->cycle >= 1 && c->cycle < 12 ? 3 : 12;
 	c->timerReload &= 0x7F;
 	c->timerCount &= 0x7F;
 	c->disable &= 7;

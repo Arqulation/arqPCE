@@ -126,9 +126,22 @@ bool pceFrameOver(const struct Pce* p, int32_t now) {
 
 // --- The bus ---
 
+static __attribute__((noinline, cold)) void partCycle(struct Pce* p, struct HuC6280* c) {
+	c->clock += pceTicks(p, c, 1);
+}
+
+// The video chips take the processor a cycle more
+static inline __attribute__((always_inline)) void busCycle(struct Pce* p, struct HuC6280* c) {
+	if (__builtin_expect(p->rate != 0, 0)) {
+		partCycle(p, c);
+	} else {
+		c->clock += c->cycle;
+	}
+}
+
 void pceStore(struct Pce* p, struct HuC6280* c, unsigned n, uint8_t value) {
 	struct Vdc* const v = &p->s.vdc[second(p) && p->s.storeSecond];
-	c->clock += c->cycle;
+	busCycle(p, c);
 	p->loop.busy = true;
 	if (vdcQuickWrite(v, n ? n + 1 : 0, value)) {
 		return;
@@ -224,12 +237,11 @@ uint8_t pceIoRead(struct Pce* p, struct HuC6280* c, uint32_t a) {
 	}
 	switch (a >> 10 & 7) {
 	case 0:
-		// The video chips take the processor a cycle more
-		c->clock += c->cycle;
+		busCycle(p, c);
 		pceCatchUp(p, c->clock);
 		return displayRead(p, c, a);
 	case 1:
-		c->clock += c->cycle;
+		busCycle(p, c);
 		return videoRead(p, c->clock, a & 7);
 	case 6: {
 		if (a & 0x200) {
@@ -274,7 +286,7 @@ void pceIoWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t value) {
 	}
 	switch (a >> 10 & 7) {
 	case 0:
-		c->clock += c->cycle;
+		busCycle(p, c);
 		if ((!second(p) || !(a & 0x18)) && vdcQuickWrite(&p->s.vdc[0], a & 3, value)) {
 			break;
 		}
@@ -282,7 +294,7 @@ void pceIoWrite(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t value) {
 		displayWrite(p, c, a, value);
 		break;
 	case 1:
-		c->clock += c->cycle;
+		busCycle(p, c);
 		pceCatchUp(p, c->clock);
 		videoWrite(p, c->clock, a & 7, value);
 		pceSetLimit(p);
@@ -440,7 +452,9 @@ static bool load(struct Pce* p, const uint8_t* rom, size_t size, enum PceModel m
 		p->rows[i].dot = 4;
 	}
 	p->width = 0;
-	p->fastCycle = p->fastCycle ? p->fastCycle : 3;
+	if (!p->fastCycle) {
+		pceSetSpeed(p, 100);
+	}
 	p->frameRate = PCE_CLOCK / (PCE_LINE * 263.0);
 	powerOn(p);
 	// Empty, as the CD-ROM unit's own program leaves it: a mark, where it ends, and where the next save goes
@@ -471,7 +485,7 @@ bool pceAddCd(struct Pce* p, const struct PceDisc* disc, enum PceCdMemory memory
 	}
 	c->memory = memory;
 	c->musicVolume = c->voiceVolume = 100;
-	c->cycle = p->fastCycle < 3 ? p->fastCycle : 0;
+	c->percent = p->percent;
 	c->noDisc = !disc;
 	if (disc) {
 		c->disc = *disc;
@@ -500,10 +514,32 @@ void pceSetCentredSound(struct Pce* p, bool centred) {
 	p->s.psg.centred = centred;
 }
 
-void pceSetSpeed(struct Pce* p, int32_t ticks) {
-	p->fastCycle = ticks;
+// cpupart.c's
+__attribute__((cold)) uint8_t pceIoReadPart(struct Pce* p, struct HuC6280* c, uint32_t a) {
+	return pceIoRead(p, c, a);
+}
+
+__attribute__((cold)) void pceIoWritePart(struct Pce* p, struct HuC6280* c, uint32_t a, uint8_t value) {
+	pceIoWrite(p, c, a, value);
+}
+
+__attribute__((cold)) void pceStorePart(struct Pce* p, struct HuC6280* c, unsigned n, uint8_t value) {
+	pceStore(p, c, n, value);
+}
+
+void pceSetSpeed(struct Pce* p, unsigned percent) {
+	// A cycle of 12 ticks would look like the low speed's
+	bool const whole = 300 % percent == 0 && percent != 25;
+	uint32_t const rate = whole ? 0 : (300u << 16) / percent;
+	if (rate != p->rate) {
+		p->rate = rate;
+		p->part = 0;
+	}
+	int32_t const near = (int32_t) ((300 + percent / 2) / percent);
+	p->fastCycle = near > 11 ? 11 : near < 1 ? 1 : near;
+	p->percent = percent;
 	if (p->cd) {
-		p->cd->cycle = ticks < 3 ? ticks : 0;
+		p->cd->percent = percent;
 	}
 	pceCpuSpeed(p);
 }
@@ -563,6 +599,11 @@ void pceRunFrame(struct Pce* p) {
 	struct PceState* const s = &p->s;
 	s->frameDone = false;
 	p->soundFrames = 0;
+	if (p->rate) {
+		// What isn't in a state starts afresh, so that a frame after one is the same as without
+		p->part = 0;
+		p->loop.busy = true;
+	}
 	s->vdc[0].everySprite = s->vdc[1].everySprite = p->everySprite;
 	s->vdc[0].pace = s->vdc[1].pace = (uint8_t) p->mode;
 	pceSetLimit(p);

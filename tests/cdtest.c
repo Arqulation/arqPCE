@@ -356,7 +356,7 @@ static void data(void) {
 	check("the next thirty: bytes wrong", wrong, 0);
 	// The System Card's loop takes 18 cycles for a byte, and never asks whether the next is there
 	for (int32_t ticks = 1; ticks < 3; ticks++) {
-		pceSetSpeed(p, ticks);
+		pceSetSpeed(p, 300 / (unsigned) ticks);
 		readAt(DATA_AT + 80, 2);
 		for (unsigned n = 0; n < 2; n++) {
 			waitFor(0xC8);
@@ -369,7 +369,7 @@ static void data(void) {
 		wrong = 0;
 		status();
 	}
-	pceSetSpeed(p, 3);
+	pceSetSpeed(p, 100);
 	double const ms = (double) (thirty - from) * 1000 / PCE_CLOCK;
 	near("and they come 75 a second, some read ahead already, in ms", ms, 350, 70);
 	// Part of a sector, then more reads than it has left: the System Card always drops 2048

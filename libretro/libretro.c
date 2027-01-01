@@ -76,10 +76,13 @@ static struct retro_core_option_v2_definition optionDefinitions[] = {
 		"Express card for its own discs. A few discs need an older one. Applies when a game next starts.",
 		NULL, "system", { { "auto", "Automatic" }, { "3", "3.0" }, { "3u", "3.0, American" }, { "2", "2.0" }, { "2u", "2.0, American" },
 		{ "1", "1.0" }, { "gexpress", "Games Express" }, { NULL, NULL } }, "auto" },
-	{ "arq_pce_overclock", "Overclock", NULL,
-		"A faster processor, which takes out slowdown. The game itself, its music and the picture keep their speed. "
-		"Some games go wrong with it. Not with Link Mode.",
-		NULL, "system", { { "off", "Off" }, { "1.5x", "1.5x" }, { "3x", "3x" }, { NULL, NULL } }, "off" },
+	// (three of the values are as 1.0 had them, so that its settings still hold)
+	{ "arq_pce_overclock", "Processor Speed", NULL,
+		"The console's processor against its own speed. Over 100% takes out slowdown; under it is slower than the console. The "
+		"music and the picture keep their speed. Some games go wrong with it. Not with Link Mode.",
+		NULL, "system", { { "25", "25%" }, { "50", "50%" }, { "75", "75%" }, { "off", "100%" }, { "125", "125%" }, { "1.5x", "150%" },
+		{ "175", "175%" }, { "200", "200%" }, { "225", "225%" }, { "250", "250%" }, { "275", "275%" }, { "3x", "300%" },
+		{ "325", "325%" }, { "350", "350%" }, { "375", "375%" }, { "400", "400%" }, { NULL, NULL } }, "off" },
 	{ "arq_pce_fx_speed", "Processor Speed", NULL,
 		"The PC-FX's processor against the console's own. Over 100% takes out slowdown and asks more of this device; under "
 		"it is slower than the console. The music and the picture keep their speed. Some games go wrong with it.",
@@ -526,7 +529,10 @@ static void readOptions(void) {
 	} else if (loaded) {
 		// Two consoles on a cable count each other's cycles
 		bool const alone = !second && !separate;
-		pceSetSpeed(&pce, !alone ? 3 : optionIs(environ_cb, "arq_pce_overclock", "3x") ? 1 : optionIs(environ_cb, "arq_pce_overclock", "1.5x") ? 2 : 3);
+		struct retro_variable v = { "arq_pce_overclock", NULL };
+		const char* const speed = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &v) && v.value ? v.value : "off";
+		int const percent = !strcmp(speed, "3x") ? 300 : !strcmp(speed, "1.5x") ? 150 : atoi(speed);
+		pceSetSpeed(&pce, !alone || percent < 25 || percent > 400 ? 100 : (unsigned) percent);
 	}
 	static const struct OptionChoice turbos[] = { { "off", 0 }, { "x y", TURBO_XY }, { "i", TURBO_I }, { "ii", TURBO_II },
 		{ "both", TURBO_I | TURBO_II } };

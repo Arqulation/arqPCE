@@ -17,6 +17,7 @@ set(CORE_SOURCES
 	src/farlink.c
 	src/link.c
 	src/cpu.c
+	src/cpupart.c
 	src/vdc.c
 	src/video.c
 	src/input.c
@@ -27,6 +28,8 @@ set(CORE_SOURCES
 	src/snd/mixer.c
 	src/snd/msm5205.c
 )
+# Kept out of the whole program's optimization, which would slow cpu.c down (see cpupart.c)
+set_source_files_properties(src/cpupart.c PROPERTIES COMPILE_OPTIONS -fno-lto)
 # The PC-FX
 set(FX_SOURCES src/fx/fx.c src/fx/jit.c src/fx/king.c src/fx/rainbow.c src/fx/sound.c src/fx/state.c src/fx/vdc.c)
 
